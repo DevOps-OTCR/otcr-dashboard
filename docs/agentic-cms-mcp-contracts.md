@@ -172,7 +172,9 @@ quoted text. Code: `backend/src/agentic-cms/documents/` (`GoogleDocReviewService
 Access: the same as `get_deliverable` for that deliverable.
 Output: `schemaVersion: "1"`; `document: { submissionId, url, documentId, title, revisionId,
 textHash, capturedAt }`; `paragraphs: [{ n, section, text, footnotes?, links? }]`; `truncated`;
-`footnotes: [{ number, text, links }]`; `tableOfContents` (entry lines, or `null`); `coverage`.
+`footnotes: [{ number, text, links }]`; `tableOfContents` (entry lines, or `null`); `coverage`;
+`sections: [{ section, tabId, headingId, firstParagraph }]` (where each section starts, at most 60;
+`section` matches `paragraphs[].section`; pass `tabId`/`headingId` as the `edit_google_doc` target).
 `paragraphs[].footnotes` lists the footnote numbers a paragraph cites and `links` its web links
 (http/https only). Footnote text is kept to 4,000 characters and the contents table to 1,500, as
 whole entries. `coverage: { footnotes: all | some | none-in-document, tableOfContents: included |
@@ -231,6 +233,31 @@ approval card, so the file check does not apply to it); MCP clients should confi
 Errors use `isError` with the service's own messages: `DOC_LINK_UNSUPPORTED`,
 `DOC_NOT_CONFIGURED`, `DOC_NO_ACCESS` (names the bot's email and the sharing step) and
 `DOC_UNAVAILABLE`, plus `NOT_FOUND_OR_FORBIDDEN`. Google's own error text is never returned.
+
+### `setup_google_doc_sections`
+
+Access: as `comment_google_doc`. Writes outside the CMS (`readOnlyHint: false`); needs the bot as
+**Editor**. Inputs: `projectId`, `deliverableId`, `submissionId`, `titles` (1 to 10 strings, default
+`Relevant Past Data`, `Framework`, `Findings`). Renames the first tab and adds any missing tabs, each
+with a Heading 1; titles that already exist are skipped. Output: `documentId`, `revisionId`,
+`sections: [{ title, tabId, headingId, created }]`, in the order requested. The caller stores the map.
+
+### `edit_google_doc`
+
+Access: as `comment_google_doc`. Annotations: `readOnlyHint: false`, `openWorldHint: true`. The bot
+must be **Editor**. Inputs: `projectId`, `deliverableId`, `submissionId`, `target`
+(`{ tabId, headingId?, title? }`), `op` (`append` or `replace`), `text` (1 to 10,000 characters),
+`quote` (required for `replace`: exact text that occurs once in the section, 1 to 2,000 characters),
+`revisionId` (from `read_google_doc.document.revisionId`). Output: `schemaVersion: "1"`, `saved`,
+`reason` (`null` or `not-verified`), `documentId`, `revisionId`, `textHash`, `section: { tabId,
+headingId, title, relocated }`, `paragraph` (as re-read after the write). A `headingId` that no longer exists resolves to the tab's only heading (`relocated: true`); with zero or several headings it is `SECTION_NOT_FOUND`.
+
+The write carries `requiredRevisionId`, so a Doc changed since `revisionId` is refused and nothing is
+applied. After the write the service reads the Doc again to verify. In OTCR Bot the call shows an
+approval card and writes only after the user presses Post; the approval is bound to the submission
+and the Doc's revision. Errors: `DOC_NO_EDIT_ACCESS`, `DOC_CHANGED`, `SECTION_NOT_FOUND`,
+`QUOTE_NOT_FOUND`, `QUOTE_AMBIGUOUS`, `EDIT_TEXT_INVALID` (newline in replace text), plus the review tools' `DOC_*` and `NOT_FOUND_OR_FORBIDDEN`.
+Walkthrough: [agentic-cms-google-docs-editing.md](agentic-cms-google-docs-editing.md).
 
 ## Output fields and example
 

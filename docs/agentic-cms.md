@@ -289,6 +289,16 @@ with their own user.
 - The PowerPoint reader returns text from text boxes and speaker notes only. Text inside tables
   and charts (`graphicFrame`) is not read; review it from the slide images or by hand.
 
+### Google Docs editing
+
+`setup_google_doc_sections` and `edit_google_doc` (`GoogleDocEditService`) add and replace text in one
+section of a submitted Google Doc, one tab per section, guarded by the Doc's `revisionId` and verified
+by a re-read. They use the review flow's permissions and approval card, and recheck the feature flag
+before each Google write. Limits: the bot must be **Editor**; it cannot create Docs (service accounts
+have no Drive storage), so a consultant copies the template and shares it; plain paragraphs only.
+See [agentic-cms-google-docs-editing.md](agentic-cms-google-docs-editing.md) and the
+[tool contracts](agentic-cms-mcp-contracts.md#edit_google_doc). Changes here need Isaiah's review.
+
 ### PowerPoint review
 
 `fetch_pptx_content`, `get_pptx_slide_images`, and `add_pptx_comments` accept a
