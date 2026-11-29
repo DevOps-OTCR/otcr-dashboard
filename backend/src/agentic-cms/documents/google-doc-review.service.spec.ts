@@ -374,12 +374,33 @@ describe('GoogleDocReviewService.comment anchor read-back', () => {
 });
 
 describe('GoogleDocReviewService.read', () => {
-  it('skips empty paragraphs and never returns tab ids or indices', async () => {
+  it('skips empty paragraphs and never returns document indices; tab ids only in the sections list', async () => {
     const { service } = setup({ getDocument: jest.fn(async () => docOf(['first', '', 'second'])) });
     const out = await service.read(user, target);
     expect(out.paragraphs.map((p) => p.text)).toEqual(['first', 'second']);
     expect(out.paragraphs.every((p) => Object.keys(p).sort().join() === 'n,section,text')).toBe(true);
-    expect(JSON.stringify(out)).not.toMatch(/tabId|startIndex/);
+    expect(JSON.stringify(out)).not.toMatch(/startIndex|endIndex/);
+    expect(JSON.stringify({ ...out, sections: [] })).not.toMatch(/tabId/);
+  });
+
+  it('lists where each section starts, with the tab and heading ids an edit targets', async () => {
+    const doc = {
+      documentId: 'doc', revisionId: 'r1',
+      tabs: ['Framework', 'Findings'].map((title, i) => ({
+        tabProperties: { tabId: `t.${i}`, title },
+        documentTab: { body: { content: [
+          { startIndex: 1, endIndex: 1 + title.length + 1, paragraph: { elements: [{ startIndex: 1, endIndex: 1 + title.length + 1, textRun: { content: `${title}\n` } }], paragraphStyle: { namedStyleType: 'HEADING_1', headingId: `h.${i}` } } },
+          { startIndex: 20, endIndex: 25, paragraph: { elements: [{ startIndex: 20, endIndex: 25, textRun: { content: 'body\n' } }], paragraphStyle: { namedStyleType: 'NORMAL_TEXT' } } },
+        ] } },
+      })),
+    };
+    const { service } = setup({ getDocument: jest.fn(async () => doc) });
+    const out = await service.read(user, target);
+    expect(out.sections).toEqual([
+      { section: 'Framework › Framework', tabId: 't.0', headingId: 'h.0', firstParagraph: 1 },
+      { section: 'Findings › Findings', tabId: 't.1', headingId: 'h.1', firstParagraph: 3 },
+    ]);
+    expect(out.paragraphs.find((p) => p.n === 4)?.section).toBe(out.sections[1].section);
   });
 
   it('marks the result truncated past 100,000 characters and drops the rest', async () => {

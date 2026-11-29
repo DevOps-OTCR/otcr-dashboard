@@ -40,6 +40,8 @@ export type ApprovalTarget = {
   submittedAt: string;
   /** First 12 hex characters of the reviewed document or deck hash. */
   snapshot: string;
+  /** Section the write will change, resolved on the server (edits only); never the model's own label. */
+  section?: string;
   /** Server-only identity of the resolved file. Stored with the approval and rechecked when posting; never sent to the browser or the model. */
   binding: string;
 };

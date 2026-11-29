@@ -9,6 +9,7 @@ import { GoogleDocsClient, GoogleDocsError } from './google-docs.client';
 import type { ApprovalTarget } from '../tools/tool.types';
 
 const MAX_TEXT_CHARS = 100_000;
+const MAX_SECTIONS = 60; // ~90 characters each; keeps the list well inside OTCR Bot's 28,000-character read.
 const id = z.string().trim().min(1).max(200);
 const target = {
   projectId: id.describe('CMS project ID supplied by the selected project or the user. Do not guess IDs.'),
@@ -32,6 +33,12 @@ export const readGoogleDocOutput = z.object({
     links: z.array(z.string()).optional().describe('Web links in this paragraph.'),
   })),
   truncated: z.boolean().describe('True when later paragraphs were omitted to fit the size limit.'),
+  sections: z.array(z.object({
+    section: z.string().nullable().describe('Same label as paragraphs[].section.'),
+    tabId: z.string().nullable(),
+    headingId: z.string().nullable(),
+    firstParagraph: z.number(),
+  })).describe('Where each section starts. To edit a section, pass its tabId and headingId as edit_google_doc target.'),
   footnotes: z.array(z.object({ number: z.string(), text: z.string(), links: z.array(z.string()) })).describe('Footnote text and links in the order the document cites them. Comments cannot anchor to a footnote; quote the citing sentence.'),
   tableOfContents: z.array(z.string()).nullable().describe('Entries of the generated contents table; null when the document has none.'),
   coverage: z.object({
@@ -110,6 +117,24 @@ type CommentResult = z.infer<typeof commentGoogleDocOutput>['comments'][number];
 
 const fail = (Exception: new (body: object) => HttpException, code: string, message: string) => new Exception({ code, message });
 
+/** Looks up the Google Doc of a CMS submission. Shared with the edit service; the link never comes from tool input. */
+export async function findSubmissionLink(
+  prisma: PrismaService,
+  input: { deliverableId: string; submissionId: string },
+): Promise<{ submissionId: string; url: string; documentId: string }> {
+  const submission = await prisma.submission.findFirst({
+    where: { id: input.submissionId, deliverableId: input.deliverableId },
+    select: { id: true, fileUrl: true },
+  });
+  if (!submission) throw fail(NotFoundException, 'NOT_FOUND_OR_FORBIDDEN', 'The requested CMS record is unavailable.');
+  const link = parseGoogleDocLink(submission.fileUrl);
+  if (!link) {
+    throw fail(BadRequestException, 'DOC_LINK_UNSUPPORTED',
+      'This submission is not a Google Docs link (https://docs.google.com/document/d/...). Only Google Docs can be read and commented on.');
+  }
+  return { submissionId: submission.id, url: submission.fileUrl, documentId: link.documentId };
+}
+
 /**
  * Reads Google Docs submitted to the CMS and places anchored review comments.
  * The document link always comes from a CMS submission the user can already see,
@@ -143,7 +168,8 @@ export class GoogleDocReviewService {
         ...(refs?.links.length ? { links: refs.links } : {}),
       });
     }
-    return { schemaVersion: '1', document: documentRef.parse(snap), paragraphs, truncated: used > MAX_TEXT_CHARS, ...capExtras(snap.extras) };
+    const sections = (snap.extras.sections ?? []).slice(0, MAX_SECTIONS);
+    return { schemaVersion: '1', document: documentRef.parse(snap), paragraphs, truncated: used > MAX_TEXT_CHARS, sections, ...capExtras(snap.extras) };
   }
 
   async assertCommentAccess(user: CmsReader, input: z.infer<typeof readGoogleDocInput>): Promise<string> {
@@ -268,18 +294,8 @@ export class GoogleDocReviewService {
     return { schemaVersion: '1', document: documentRef.parse(snap), revisionGuarded, comments: results };
   }
 
-  private async submissionLink(input: z.infer<typeof readGoogleDocInput>): Promise<{ submissionId: string; url: string; documentId: string }> {
-    const submission = await this.prisma.submission.findFirst({
-      where: { id: input.submissionId, deliverableId: input.deliverableId },
-      select: { id: true, fileUrl: true },
-    });
-    if (!submission) throw fail(NotFoundException, 'NOT_FOUND_OR_FORBIDDEN', 'The requested CMS record is unavailable.');
-    const link = parseGoogleDocLink(submission.fileUrl);
-    if (!link) {
-      throw fail(BadRequestException, 'DOC_LINK_UNSUPPORTED',
-        'This submission is not a Google Docs link (https://docs.google.com/document/d/...). Only Google Docs can be read and commented on.');
-    }
-    return { submissionId: submission.id, url: submission.fileUrl, documentId: link.documentId };
+  private submissionLink(input: z.infer<typeof readGoogleDocInput>): Promise<{ submissionId: string; url: string; documentId: string }> {
+    return findSubmissionLink(this.prisma, input);
   }
 
   private async snapshot(user: CmsReader, input: z.infer<typeof readGoogleDocInput>, signal?: AbortSignal): Promise<Snapshot> {
