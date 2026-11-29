@@ -40,6 +40,14 @@ describe('buildSystemPrompt', () => {
     expect(p).toMatch(/anchorVerified=false/);
   });
 
+  it('adds the edit rule only when edit_google_doc is available, with no document text', () => {
+    expect(buildSystemPrompt({ ...base, tools: ['read_google_doc', 'comment_google_doc'] })).not.toContain('edit_google_doc');
+    const p = buildSystemPrompt({ ...base, tools: ['read_google_doc', 'edit_google_doc'] });
+    expect(p).toMatch(/presses Post under your reply/);
+    expect(p).toMatch(/revisionId/);
+    expect(p).toMatch(/DOC_CHANGED[^.]*read the document again/);
+  });
+
   it('tells the model not to invent facts it cannot see yet', () => {
     expect(buildSystemPrompt(base)).toMatch(/invent|guess/i);
   });

@@ -8,6 +8,7 @@ import { AgenticCmsController } from './agentic-cms.controller';
 import { PrismaModule } from '../prisma/prisma.module';
 import { CmsReadAccessService } from './authorization/cms-read-access.service';
 import { CmsReadService } from './reads/cms-read.service';
+import { GoogleDocEditService } from './documents/google-doc-edit.service';
 import { GoogleDocReviewService } from './documents/google-doc-review.service';
 import { GoogleDocsClient } from './documents/google-docs.client';
 import { ReadCursorService } from './reads/read-cursor.service';
@@ -18,6 +19,7 @@ import { modelClientProvider } from './model/model.provider';
 import { TavilySearchClient } from './search/tavily-search.client';
 import { SkillLibrary } from './skills/skill-library';
 import { CmsReadTools } from './tools/cms-read.tools';
+import { GoogleDocEditTools } from './tools/google-doc-edit.tools';
 import { GoogleDocTools } from './tools/google-doc.tools';
 import { LoadSkillTool } from './tools/load-skill.tool';
 import { PptxReviewTools } from './tools/pptx-review.tools';
@@ -45,6 +47,8 @@ import { WriteApprovals } from './tools/write-approvals';
     CmsReadTools,
     PptxReviewTools,
     GoogleDocTools,
+    GoogleDocEditTools,
+    GoogleDocEditService,
     GoogleDocsClient,
     GoogleDocReviewService,
   ],

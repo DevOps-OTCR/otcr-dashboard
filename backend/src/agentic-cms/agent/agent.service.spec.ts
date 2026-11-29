@@ -11,6 +11,7 @@ import { assistantMessage, type ModelClient, type ModelRequest, type ToolCall } 
 import { TavilySearchClient } from '../search/tavily-search.client';
 import { SkillLibrary } from '../skills/skill-library';
 import { CmsReadTools } from '../tools/cms-read.tools';
+import { GoogleDocEditTools } from '../tools/google-doc-edit.tools';
 import { GoogleDocTools } from '../tools/google-doc.tools';
 import { PptxReviewTools } from '../tools/pptx-review.tools';
 import { LoadSkillTool } from '../tools/load-skill.tool';
@@ -79,7 +80,7 @@ describe('AgentService.run', () => {
     } as never;
     // Both PPTX and Google Doc tools stay unconfigured in tests — no Graph or Docs credentials.
     const docTools = new GoogleDocTools({} as never, { isConfigured: () => false } as never);
-    const tools = new ToolRegistry(new WebSearchTool(new TavilySearchClient(config)), new LoadSkillTool(skills), new CmsReadTools(reads), { tools: [] } as never, docTools, new WriteApprovals());
+    const tools = new ToolRegistry(new WebSearchTool(new TavilySearchClient(config)), new LoadSkillTool(skills), new CmsReadTools(reads), { tools: [] } as never, docTools, { tools: [] } as never, new WriteApprovals());
     return { store, svc: new AgentService(model, store, flags, tools, skills, config) };
   };
 
@@ -961,6 +962,7 @@ describe('AgentService.run', () => {
         new CmsReadTools(reads),
         { tools: [renderTool] } as never,
         { tools: [] } as never,
+        { tools: [] } as never,
         new WriteApprovals(),
       );
       return { store, svc: new AgentService(model, store, flags, tools, skills, config) };
@@ -1084,6 +1086,12 @@ describe('AgentService.run', () => {
         approvalTarget: jest.fn(async () => ({ deliverable: 'Final paper', file: 'Paper v1', version: 1, submittedAt: '2026-11-10T10:00:00.000Z', snapshot: 'aaaaaaaaaaaa', binding: 'doc-v1' })),
       };
       const docTools = new GoogleDocTools(review as never, { isConfigured: () => true } as never);
+      const edits = {
+        editApprovalTarget: jest.fn(async () => ({ deliverable: 'Final paper', file: 'Paper v1', version: 1, submittedAt: '2026-11-10T10:00:00.000Z', snapshot: 'aaaaaaaaaaaa', binding: 'doc-v1-r1' })),
+        edit: jest.fn(async () => ({ schemaVersion: '1', saved: true, reason: null, documentId: 'abc', revisionId: 'r2', textHash: 'sha256:bb', section: { tabId: 't.0', headingId: null, title: 'Findings', relocated: false }, paragraph: 'beta new' })),
+        setupSections: jest.fn(),
+      };
+      const editTools = new GoogleDocEditTools(edits as never, { isConfigured: () => true } as never);
       const graph = {
         isConfigured: () => true,
         resolveLink: jest.fn(async () => ({ itemId: 'item', driveId: 'drive', eTag: '"e1"' })),
@@ -1097,8 +1105,8 @@ describe('AgentService.run', () => {
       })) } };
       const deckReader = { extractDeck: jest.fn(async () => ({ slideCount: 1, slides: [{ index: 1, sldId: '256', shapes: [], speakerNotes: '' }] })) };
       const pptx = new PptxReviewTools(graph as never, deckReader as never, writer as never, { isVisionEnabled: () => false } as never, flags, prisma as never, access as never);
-      const registry = new ToolRegistry(new WebSearchTool(new TavilySearchClient(config)), new LoadSkillTool(skills), new CmsReadTools(reads), pptx, docTools, new WriteApprovals());
-      return { store, review, graph, writer, svc: new AgentService(model, store, flags, registry, skills, config) };
+      const registry = new ToolRegistry(new WebSearchTool(new TavilySearchClient(config)), new LoadSkillTool(skills), new CmsReadTools(reads), pptx, docTools, editTools, new WriteApprovals());
+      return { store, review, edits, graph, writer, svc: new AgentService(model, store, flags, registry, skills, config) };
     };
 
     const approvalIn = (events: AgentEvent[]) => {
@@ -1205,6 +1213,60 @@ describe('AgentService.run', () => {
       // The right conversation can still use it: a wrong attempt does not burn it.
       await approvedTurn(svc, proposed.conversationId, card.id);
       expect(review.comment).toHaveBeenCalledTimes(1);
+    });
+
+    describe('edit_google_doc', () => {
+      const editCall = (id: string, text = 'beta new'): ToolCall => ({
+        id, name: 'edit_google_doc',
+        args: { deliverableId: 'd1', submissionId: 's1', target: { tabId: 't.0', title: 'Findings' }, op: 'replace', quote: 'beta old', text, revisionId: 'r1' },
+      });
+
+      it('only proposes an edit: shows the card with before and after, and does not edit', async () => {
+        const { svc, edits } = writeSetup(scripted([[editCall('e1')]], 'Prepared. Press Post.'));
+        const { events } = await runTurn(svc, 'Change beta old to beta new in the doc.');
+        expect(edits.edit).not.toHaveBeenCalled();
+        const [card] = approvalIn(events);
+        expect(card).toMatchObject({ tool: 'edit_google_doc', items: [{ where: 'Before', text: 'beta old' }, { where: 'After', text: 'beta new' }] });
+        expect(JSON.stringify(events)).not.toContain('doc-v1-r1');
+      });
+
+      it('edits exactly once, with the request project, when the user approves', async () => {
+        const { svc, edits } = writeSetup(scripted([[editCall('e1')]], 'Prepared.'));
+        const proposed = await runTurn(svc, 'Change beta old to beta new in the doc.');
+        const [card] = approvalIn(proposed.events);
+        const events = await approvedTurn(svc, proposed.conversationId, card.id);
+        expect(edits.edit).toHaveBeenCalledTimes(1);
+        expect((edits.edit.mock.calls[0] as unknown[])[1]).toMatchObject({ projectId: 'p1', op: 'replace', quote: 'beta old', revisionId: 'r1' });
+        expect(events.filter((e) => e.type === 'tool_end')[0]).toMatchObject({ ok: true, note: 'Edit saved' });
+      });
+
+      it('does not edit when the document changed between the card and the click', async () => {
+        const { svc, edits, store } = writeSetup(scripted([[editCall('e1')]], 'Prepared.'));
+        const proposed = await runTurn(svc, 'Change beta old to beta new in the doc.');
+        const [card] = approvalIn(proposed.events);
+        edits.editApprovalTarget.mockResolvedValue({ deliverable: 'Final paper', file: 'Paper v1', version: 1, submittedAt: '2026-11-10T10:00:00.000Z', snapshot: 'aaaaaaaaaaaa', binding: 'doc-v1-r2' });
+        const events = await approvedTurn(svc, proposed.conversationId, card.id);
+        expect(edits.edit).not.toHaveBeenCalled();
+        expect(events.filter((e) => e.type === 'tool_end')[0]).toMatchObject({ ok: false, note: 'Submission changed' });
+        assertValidToolHistory(await store.history(proposed.conversationId!));
+      });
+
+      it('calls nothing when the release flag is off', async () => {
+        settings.AGENTIC_CMS_ENABLED = 'false';
+        const { svc, edits } = writeSetup(scripted([[editCall('e1')]], 'Prepared.'));
+        await expect(runTurn(svc, 'Change beta old to beta new in the doc.')).rejects.toMatchObject({ kind: 'disabled' });
+        expect(edits.editApprovalTarget).not.toHaveBeenCalled();
+        expect(edits.edit).not.toHaveBeenCalled();
+      });
+
+      it('does not edit when the flag is switched off after the card', async () => {
+        const { svc, edits } = writeSetup(scripted([[editCall('e1')]], 'Prepared.'));
+        const proposed = await runTurn(svc, 'Change beta old to beta new in the doc.');
+        const [card] = approvalIn(proposed.events);
+        settings.AGENTIC_CMS_ENABLED = 'false';
+        await expect(approvedTurn(svc, proposed.conversationId, card.id)).rejects.toMatchObject({ kind: 'disabled' });
+        expect(edits.edit).not.toHaveBeenCalled();
+      });
     });
 
     it('does not run an approval after the release flag is switched off', async () => {

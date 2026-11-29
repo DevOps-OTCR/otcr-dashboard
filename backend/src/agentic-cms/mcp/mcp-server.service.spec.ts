@@ -8,7 +8,7 @@ describe('MCP operation receipts', () => {
   it.each([true, false])('handles mid-operation flag revocation for readOnly=%s', async (readOnly) => {
     const settings = { AGENTIC_CMS_ENABLED: 'true' };
     const flags = new FeatureFlagsService({ get: (key: string) => settings[key] } as ConfigService);
-    const service = new McpServerService({} as never, flags, {} as never, {} as never);
+    const service = new McpServerService({} as never, flags, {} as never, {} as never, {} as never);
     const receipt = { comments: [{ placement: 'native', nativeCommentId: 'posted-1' }] };
     const result = await service['call'](user, async () => {
       settings.AGENTIC_CMS_ENABLED = 'false';

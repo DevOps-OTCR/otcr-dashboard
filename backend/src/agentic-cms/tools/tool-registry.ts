@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { SendEvent } from '../agent/agent.events';
 import type { ImagePart, ToolCall, ToolSchema } from '../model/model-client';
 import { CmsReadTools } from './cms-read.tools';
+import { GoogleDocEditTools } from './google-doc-edit.tools';
 import { GoogleDocTools } from './google-doc.tools';
 import { LoadSkillTool } from './load-skill.tool';
 import { PptxReviewTools } from './pptx-review.tools';
@@ -38,9 +39,10 @@ export class ToolRegistry {
     cmsReads: CmsReadTools,
     pptxReview: PptxReviewTools,
     docTools: GoogleDocTools,
+    docEditTools: GoogleDocEditTools,
     private readonly approvals: WriteApprovals,
   ) {
-    this.tools = [webSearch, loadSkill, ...cmsReads.tools, ...pptxReview.tools, ...docTools.tools] as AgentTool[];
+    this.tools = [webSearch, loadSkill, ...cmsReads.tools, ...pptxReview.tools, ...docTools.tools, ...docEditTools.tools] as AgentTool[];
     // A write tool must say which CMS file it writes to, or the approval card could not name it.
     for (const tool of this.tools) {
       if (tool.requiresApproval && !tool.prepareApproval) throw new Error(`Tool ${tool.name} requires approval but has no prepareApproval.`);
@@ -98,7 +100,7 @@ export class ToolRegistry {
           { toolName: tool.name, input: parsed.data, binding },
         );
         send({ type: 'approval_required', id: approvalId, tool: tool.name, target, ...preview });
-        send({ type: 'tool_end', id: call.id, ok: true, note: 'Waiting for your approval' });
+        send({ type: 'tool_end', id: call.id, ok: true, note: 'Waiting for your approval', awaitingApproval: true });
         const count = preview.items.length;
         return {
           content: asToolData(

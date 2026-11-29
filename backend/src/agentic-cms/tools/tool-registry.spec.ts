@@ -16,7 +16,7 @@ const tool = (over: Partial<AgentTool<typeof echoInput>> = {}): AgentTool<typeof
 // The constructor only collects tools; build one around arbitrary test tools.
 const approvals = new WriteApprovals();
 const registryWith = (...tools: AgentTool[]) => {
-  const registry = new ToolRegistry({} as never, {} as never, { tools: [] } as never, { tools: [] } as never, { tools: [] } as never, approvals);
+  const registry = new ToolRegistry({} as never, {} as never, { tools: [] } as never, { tools: [] } as never, { tools: [] } as never, { tools: [] } as never, approvals);
   (registry as unknown as { tools: AgentTool[] }).tools = tools;
   return registry;
 };
@@ -224,7 +224,7 @@ describe('ToolRegistry', () => {
       expect(events[1]).not.toHaveProperty('binding');
       expect(events[1]).not.toHaveProperty('target.binding');
       expect(JSON.stringify(events)).not.toContain('file-1');
-      expect(events[2]).toMatchObject({ ok: true, note: 'Waiting for your approval' });
+      expect(events[2]).toMatchObject({ ok: true, note: 'Waiting for your approval', awaitingApproval: true });
       expect(content).toContain('Not posted.');
       const id = (events[1] as { id: string }).id;
       expect(content).not.toContain(id); // the model never sees the approval id
@@ -281,7 +281,7 @@ describe('ToolRegistry', () => {
 
     it('refuses to build a registry with a write tool that cannot name its file', () => {
       const bad = writeTool({ prepareApproval: undefined });
-      expect(() => new ToolRegistry({} as never, {} as never, { tools: [] } as never, { tools: [bad] } as never, { tools: [] } as never, approvals)).toThrow(/prepareApproval/);
+      expect(() => new ToolRegistry({} as never, {} as never, { tools: [] } as never, { tools: [bad] } as never, { tools: [] } as never, { tools: [] } as never, approvals)).toThrow(/prepareApproval/);
     });
 
     it('does not gate tools that do not write', async () => {

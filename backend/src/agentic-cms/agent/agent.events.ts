@@ -10,11 +10,12 @@ export type AgentEvent =
   // Replaces all of this reply's text so far, e.g. after the word-limit cut.
   | { type: 'text_replace'; text: string }
   | { type: 'tool_start'; id: string; name: string; label: string }
-  | { type: 'tool_end'; id: string; ok: boolean; note?: string }
+  /** awaitingApproval: the write was only prepared; nothing happens until the user approves. */
+  | { type: 'tool_end'; id: string; ok: boolean; note?: string; awaitingApproval?: true }
   // A write tool was called. Nothing has been written; the user approves with the id in the next request.
   | {
       type: 'approval_required'; id: string; tool: string;
-      target: { deliverable: string; file: string; version: number; submittedAt: string; snapshot: string };
+      target: { deliverable: string; file: string; version: number; submittedAt: string; snapshot: string; section?: string };
       summary: string; items: { where: string; text: string }[];
     }
   | { type: 'sources'; sources: AgentSource[] }
