@@ -7,11 +7,13 @@ import { projectsAPI } from '@/lib/api';
 import { ChatRequestError, streamChat, type AgentEvent, type AgentSource } from './chat-stream';
 import { MessageText } from './MessageText';
 import { pickWorkstream, type WorkstreamOption } from './workstream';
+import { chatDeliverable, DOC_EDITED_EVENT, isDocEdit } from './documents';
 
 type ProjectOption = { id: string; name: string; sprintTimezone?: string };
 type ToolStep = { id: string; label: string; status: 'running' | 'ok' | 'failed'; note?: string };
-// A write the bot prepared. Nothing is written until the user presses Post, which sends this id back.
-type ApprovalTarget = { deliverable: string; file: string; version: number; submittedAt: string; snapshot: string };
+// A write the bot prepared. Nothing is written until the user approves, which sends this id back.
+// Edit cards carry target.section (resolved on the server); comment cards do not.
+type ApprovalTarget = { deliverable: string; file: string; version: number; submittedAt: string; snapshot: string; section?: string };
 type ApprovalCard = { id: string; target: ApprovalTarget; summary: string; items: { where: string; text: string }[]; status: 'pending' | 'sent' | 'dismissed' };
 type UserEntry = { id: string; role: 'user'; text: string };
 type BotEntry = {
@@ -54,7 +56,7 @@ function savedWidth() {
 let nextId = 0;
 const newId = () => `m${++nextId}`;
 
-export function OtcrBot({ deliverableId }: { deliverableId?: string } = {}) {
+export function OtcrBot({ deliverable }: { deliverable?: { projectId: string; id: string } } = {}) {
   const { getToken } = useAuth();
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectOption[] | null>(null);
@@ -145,6 +147,9 @@ export function OtcrBot({ deliverableId }: { deliverableId?: string } = {}) {
     setConversationId(undefined);
   }, []);
 
+  // Tool names by call id, so tool_end (which carries only the id) can tell an edit apart.
+  const toolNames = useRef(new Map<string, string>());
+
   const send = useCallback(async (text: string, approvalId?: string) => {
     const message = text.trim();
     if (!message || busy || !projectId || !workstreamsReady) return;
@@ -173,6 +178,7 @@ export function OtcrBot({ deliverableId }: { deliverableId?: string } = {}) {
           updateBot(botId, (e) => ({ ...e, text: event.text }));
           break;
         case 'tool_start':
+          toolNames.current.set(event.id, event.name);
           updateBot(botId, (e) => ({ ...e, tools: [...e.tools, { id: event.id, label: event.label, status: 'running' }] }));
           break;
         case 'tool_end':
@@ -180,6 +186,9 @@ export function OtcrBot({ deliverableId }: { deliverableId?: string } = {}) {
             ...e,
             tools: e.tools.map((t) => (t.id === event.id ? { ...t, status: event.ok ? 'ok' : 'failed', note: event.note } : t)),
           }));
+          // Lets an embedded preview of the Doc (Documents tab) reload.
+          if (isDocEdit(toolNames.current.get(event.id), event.ok, event.awaitingApproval)) window.dispatchEvent(new Event(DOC_EDITED_EVENT));
+          toolNames.current.delete(event.id);
           break;
         case 'approval_required':
           updateBot(botId, (e) => ({ ...e, approvals: [...e.approvals, { id: event.id, target: event.target, summary: event.summary, items: event.items, status: 'pending' }] }));
@@ -196,6 +205,7 @@ export function OtcrBot({ deliverableId }: { deliverableId?: string } = {}) {
     try {
       const token = await getToken();
       if (!token) throw new ChatRequestError('Your session expired. Sign in again.', false);
+      const deliverableId = chatDeliverable(projectId, deliverable);
       await streamChat({ projectId, sprintId: sprintId || undefined, conversationId, deliverableId, approvalId, message }, token, onEvent, abort.signal);
     } catch (err) {
       if (abort.signal.aborted) {
@@ -211,15 +221,15 @@ export function OtcrBot({ deliverableId }: { deliverableId?: string } = {}) {
       if (abortRef.current === abort) abortRef.current = null;
       setBusy(false);
     }
-  }, [busy, projectId, sprintId, workstreamsReady, conversationId, getToken, updateBot]);
+  }, [busy, projectId, sprintId, workstreamsReady, conversationId, deliverable, getToken, updateBot]);
 
   const setApproval = (botId: string, approvalId: string, status: ApprovalCard['status']) =>
     updateBot(botId, (e) => ({ ...e, approvals: e.approvals.map((a) => (a.id === approvalId ? { ...a, status } : a)) }));
 
-  const approve = (botId: string, approvalId: string) => {
+  const approve = (botId: string, card: ApprovalCard) => {
     if (busy) return;
-    setApproval(botId, approvalId, 'sent');
-    void send('Post the approved comments.', approvalId);
+    setApproval(botId, card.id, 'sent');
+    void send(card.target.section ? 'Make the approved edit.' : 'Post the approved comments.', card.id);
   };
 
   const retry = (botId: string) => {
@@ -352,9 +362,10 @@ export function OtcrBot({ deliverableId }: { deliverableId?: string } = {}) {
                 <p className="break-words font-semibold text-slate-800 dark:text-slate-100">
                   {card.target.deliverable} · {card.target.file} · v{card.target.version} · submitted {new Date(card.target.submittedAt).toLocaleDateString()}
                 </p>
+                {card.target.section && <p className="mt-0.5 font-medium">Section: {card.target.section}</p>}
                 <p className="mt-0.5 text-slate-500 dark:text-slate-400">Snapshot {card.target.snapshot}</p>
                 <p className="mt-2 font-semibold text-slate-800 dark:text-slate-100">{card.summary}</p>
-                <p className="mt-0.5 text-slate-600 dark:text-slate-300">Nothing has been posted yet.</p>
+                <p className="mt-0.5 text-slate-600 dark:text-slate-300">{card.target.section ? 'Nothing has been changed yet.' : 'Nothing has been posted yet.'}</p>
                 <ul className="mt-2 max-h-56 space-y-2 overflow-y-auto">
                   {card.items.map((item, i) => (
                     <li key={i} className="rounded border border-blue-100 bg-white p-2 dark:border-blue-900 dark:bg-slate-900">
@@ -365,17 +376,17 @@ export function OtcrBot({ deliverableId }: { deliverableId?: string } = {}) {
                 </ul>
                 {card.status === 'pending' ? (
                   <div className="mt-3 flex gap-2">
-                    <button type="button" onClick={() => approve(entry.id, card.id)} disabled={busy}
+                    <button type="button" onClick={() => approve(entry.id, card)} disabled={busy}
                       className="rounded-lg bg-blue-700 px-3 py-1.5 font-semibold text-white hover:bg-blue-800 disabled:opacity-40">
-                      Post {card.items.length === 1 ? '1 comment' : `${card.items.length} comments`}
+                      {card.target.section ? 'Make this edit' : `Post ${card.items.length === 1 ? '1 comment' : `${card.items.length} comments`}`}
                     </button>
                     <button type="button" onClick={() => setApproval(entry.id, card.id, 'dismissed')} disabled={busy}
                       className="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-white disabled:opacity-40 dark:border-slate-600 dark:hover:bg-slate-800">
-                      Don&apos;t post
+                      {card.target.section ? <>Don&apos;t edit</> : <>Don&apos;t post</>}
                     </button>
                   </div>
                 ) : (
-                  <p className="mt-3 text-slate-600 dark:text-slate-300">{card.status === 'sent' ? 'Sent for posting.' : 'Not posting these.'}</p>
+                  <p className="mt-3 text-slate-600 dark:text-slate-300">{card.target.section ? (card.status === 'sent' ? 'Sent for editing.' : 'Not making this edit.') : (card.status === 'sent' ? 'Sent for posting.' : 'Not posting these.')}</p>
                 )}
               </div>
             ))}

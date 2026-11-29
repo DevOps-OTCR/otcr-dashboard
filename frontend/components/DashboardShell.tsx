@@ -14,7 +14,7 @@ import { clearResourceCache } from '@/lib/resource-cache';
 const overviewPaths = ['/overview', '/consultant'];
 const dashboardPaths = [...overviewPaths, '/dashboard', '/deliverables', '/slides', '/attendance',
   '/workstream', '/workstream-docs', '/when2meet', '/teams', '/forms', '/client-notes',
-  '/feedback', '/feedback/anonymous', '/feedback/prc', '/alumni-database', '/people', '/settings/slack'];
+  '/feedback', '/feedback/anonymous', '/feedback/prc', '/alumni-database', '/people', '/settings/slack', '/agentic-cms'];
 
 export function DashboardShell({ children }: { children: ReactNode }) {
   const { isLoggedIn, user } = useAuth();

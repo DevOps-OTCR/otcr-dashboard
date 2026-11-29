@@ -102,3 +102,45 @@ test('citations: copied text appends a numbered source list', () => {
   assert.equal(withSourceList('Answer [1].', sources.slice(0, 1)), 'Answer [1].\n\nSources:\n[1] A https://a.test/x');
   assert.equal(withSourceList('No sources.', []), 'No sources.');
 });
+
+const ID = '1TestDocId_ResearchWhitepaper_000000000000';
+const docs = () => load('documents.ts');
+test('documents: embeds Google Doc links only, keeping a valid tab', () => {
+  const { googleDocEmbed } = docs();
+  assert.deepEqual(JSON.parse(JSON.stringify(googleDocEmbed(`https://docs.google.com/document/d/${ID}/edit?tab=t.0`))),
+    { documentId: ID, embedUrl: `https://docs.google.com/document/d/${ID}/preview?tab=t.0`, openUrl: `https://docs.google.com/document/d/${ID}/edit?tab=t.0` });
+  assert.equal(googleDocEmbed(`https://docs.google.com/document/u/1/d/${ID}/edit?tab=javascript:x`).embedUrl, `https://docs.google.com/document/d/${ID}/preview`);
+  for (const bad of ['http://docs.google.com/document/d/' + ID, `https://docs.google.com/presentation/d/${ID}/edit`, 'https://evil.test/document/d/' + ID, 'not a url', ''])
+    assert.equal(googleDocEmbed(bad), null);
+});
+
+test('documents: lists Google Doc submissions newest first', () => {
+  const { docSubmissions } = docs();
+  const doc = (v, at) => ({ fileUrl: `https://docs.google.com/document/d/${ID}/edit`, version: v, submittedAt: at });
+  const out = docSubmissions([doc(1, '2026-11-01'), { fileUrl: 'https://x.test/a.pptx', version: 3, submittedAt: '2026-11-03' }, { fileUrl: null, version: 4 }, doc(2, '2026-11-02')]);
+  assert.deepEqual(out.map(s => s.version), [2, 1]);
+  assert.deepEqual(JSON.parse(JSON.stringify(docSubmissions(undefined))), []);
+});
+
+test('documents: only a successful edit_google_doc reloads the Doc', () => {
+  const { DOC_EDITED_EVENT, isDocEdit } = docs();
+  assert.equal(DOC_EDITED_EVENT, 'agentic-cms:doc-edited');
+  assert.equal(isDocEdit('edit_google_doc', true), true);
+  assert.equal(isDocEdit('edit_google_doc', false), false);
+  assert.equal(isDocEdit('comment_google_doc', true), false);
+  assert.equal(isDocEdit(undefined, true), false);
+});
+
+test('documents: an edit only prepared for approval does not reload the Doc', () => {
+  const { isDocEdit } = docs();
+  assert.equal(isDocEdit('edit_google_doc', true, true), false);
+  assert.equal(isDocEdit('edit_google_doc', true, false), true);
+});
+
+test('documents: the bot gets the page deliverable only when both are on the same project', () => {
+  const { chatDeliverable } = docs();
+  assert.equal(chatDeliverable('p1', { projectId: 'p1', id: 'd1' }), 'd1');
+  assert.equal(chatDeliverable('p2', { projectId: 'p1', id: 'd1' }), undefined);
+  assert.equal(chatDeliverable('p1', undefined), undefined);
+  assert.equal(chatDeliverable('', { projectId: '', id: 'd1' }), undefined);
+});

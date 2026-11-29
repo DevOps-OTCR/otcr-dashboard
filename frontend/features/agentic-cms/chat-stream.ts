@@ -9,10 +9,10 @@ export type AgentEvent =
   | { type: 'text_delta'; text: string }
   | { type: 'text_replace'; text: string }
   | { type: 'tool_start'; id: string; name: string; label: string }
-  | { type: 'tool_end'; id: string; ok: boolean; note?: string }
+  | { type: 'tool_end'; id: string; ok: boolean; note?: string; awaitingApproval?: true }
   | {
       type: 'approval_required'; id: string; tool: string;
-      target: { deliverable: string; file: string; version: number; submittedAt: string; snapshot: string };
+      target: { deliverable: string; file: string; version: number; submittedAt: string; snapshot: string; section?: string };
       summary: string; items: { where: string; text: string }[];
     }
   | { type: 'sources'; sources: AgentSource[] }

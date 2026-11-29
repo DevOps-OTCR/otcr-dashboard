@@ -18,8 +18,28 @@ const write = async <T,>(method: string, id: string, operation: () => T): Promis
 };
 // Fails the first matching write only, so Retry exercises the same request again.
 const failOnce = (flag: string) => { if (!(window as any)[flag]) return false; (window as any)[flag] = false; return true; };
+const DOC = 'https://docs.google.com/document/d/1TestDocId_ResearchWhitepaper_000000000000/edit?tab=t.0';
+const deliverables: Record<string, any[]> = {
+  p1: [
+    { id: 'd1', title: 'Whitepaper', submissions: [
+      { id: 's1', fileName: 'Whitepaper draft', fileUrl: DOC, version: 2, submittedAt: '2026-11-02T00:00:00Z' },
+      { id: 's2', fileName: 'Deck', fileUrl: 'https://example.test/deck.pptx', version: 1, submittedAt: '2026-11-01T00:00:00Z' },
+    ] },
+    { id: 'd2', title: 'Slides only', submissions: [{ id: 's3', fileName: 'Slides', fileUrl: 'https://example.test/s.pptx', version: 1, submittedAt: '2026-11-01T00:00:00Z' }] },
+  ],
+  p2: [],
+};
+(window as any).deliverableCalls = [];
 export const api = {
-  get: async (url: string) => {
+  get: async (url: string, config?: { params?: Record<string, unknown> }) => {
+    if (url === '/deliverables') {
+      const id = String(config?.params?.projectId);
+      (window as any).deliverableCalls.push(id);
+      if ((window as any).slowDeliverables && id === 'p1') await new Promise(resolve => setTimeout(resolve, 300));
+      return { data: { deliverables: (deliverables[id] ?? []).map(({ submissions, ...d }) => ({ ...d, _count: { submissions: submissions.length } })) } };
+    }
+    const one = url.match(/^\/deliverables\/(d\d)$/)?.[1];
+    if (one) return { data: Object.values(deliverables).flat().find((d) => d.id === one) };
     const id = projectId(url);
     if ((window as any).failProjectTwo && id === 'p2') throw new Error('Synthetic project load failure');
     if ((window as any).delayProjectTwo && id === 'p2') await new Promise(resolve => setTimeout(resolve, 100));

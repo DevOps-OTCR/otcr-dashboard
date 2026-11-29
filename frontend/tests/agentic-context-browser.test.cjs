@@ -242,3 +242,54 @@ test('note creation and deletion still update the current project and persist on
   await page.getByRole('button', { name: 'Delete Kickoff' }).waitFor();
   assert.equal(await page.locator('article').count(), 1);
 });
+
+async function documentsPage(t, query = '') {
+  const context = await browser.newContext(); t.after(() => context.close());
+  await context.route('**/*', route => route.fulfill({ contentType: route.request().url().endsWith('/bundle.js') ? 'text/javascript' : 'text/html', body: route.request().url().endsWith('/bundle.js') ? bundle : document }));
+  const page = await context.newPage(); await page.goto(`http://context.test/agentic-cms${query}`);
+  await page.getByRole('tab', { name: 'Documents' }).click();
+  return page;
+}
+
+test('shows a submitted Google Doc and reloads it after an approved edit', async t => {
+  const page = await documentsPage(t);
+  await page.getByRole('combobox', { name: 'Deliverable' }).selectOption({ label: 'Whitepaper' });
+  const frame = page.locator('iframe[title="Google Doc preview"]');
+  await frame.waitFor({ state: 'attached' });
+  assert.equal(await frame.getAttribute('src'), 'https://docs.google.com/document/d/1TestDocId_ResearchWhitepaper_000000000000/preview?tab=t.0');
+  const options = await page.getByRole('combobox', { name: 'Submission' }).locator('option').allTextContents();
+  assert.deepEqual(options, ['v2 - Whitepaper draft']);
+  assert.equal(await page.getByRole('link', { name: 'Open in Google Docs' }).getAttribute('href'), 'https://docs.google.com/document/d/1TestDocId_ResearchWhitepaper_000000000000/edit?tab=t.0');
+  assert.equal(await frame.getAttribute('data-reload'), '0');
+  await page.evaluate(() => window.dispatchEvent(new Event('agentic-cms:doc-edited')));
+  await page.locator('iframe[data-reload="1"]').waitFor({ state: 'attached' });
+});
+
+test('says when a deliverable has no Google Doc', async t => {
+  const page = await documentsPage(t);
+  await page.getByRole('combobox', { name: 'Deliverable' }).selectOption({ label: 'Slides only' });
+  await page.getByText('No Google Doc submissions for this deliverable.').waitFor();
+  assert.equal(await page.locator('iframe').count(), 0);
+});
+
+test('Documents ignores a deliverables response for a project no longer selected', async t => {
+  const page = await documentsPage(t, '?slowDeliverables');
+  await page.waitForFunction(() => window.deliverableCalls.includes('p1'));
+  await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'Project Two' });
+  await page.getByText('No deliverables in this project.').waitFor();
+  await page.waitForTimeout(400); // the slow Project One response has now arrived
+  assert.equal(await page.getByRole('option', { name: 'Whitepaper' }).count(), 0);
+  assert.equal(await page.getByText('No deliverables in this project.').count(), 1);
+});
+
+for (const query of ['', '?lateNav']) {
+  test(`adds the Agentic CMS nav link from inside the feature${query ? ' when the navbar mounts later' : ''}`, async t => {
+    const context = await browser.newContext(); t.after(() => context.close());
+    await context.route('**/*', route => route.fulfill({ contentType: route.request().url().endsWith('/bundle.js') ? 'text/javascript' : 'text/html', body: route.request().url().endsWith('/bundle.js') ? bundle : document }));
+    const page = await context.newPage(); await page.goto(`http://context.test/agentic-cms${query}`);
+    const link = page.locator('#agentic-cms-nav').getByRole('link', { name: 'Agentic CMS' });
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'), '/agentic-cms');
+    assert.equal(await link.getAttribute('aria-current'), 'page');
+  });
+}
