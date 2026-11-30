@@ -185,7 +185,9 @@ A tool that writes outside the CMS also needs four things:
 - It is safe to retry. A failed turn saves only the user's message and the model may call a
   tool twice, so `tools/google-doc.tools.ts` remembers what it posted for an hour and runs calls
   on one submission one at a time.
-- It checks a role as well as project access (`CmsReadAccessService.assertContextWrite`).
+- It checks access with `CmsReadAccessService.assertDocumentAccess(user, target, action)`, where `action`
+  is `comment` or `edit`. Tools that only read a submitted file use `view`. Google Docs and
+  PowerPoint share this check, and `authorization/document-access.spec.ts` confirms they match.
 
 The specs that build the tool registry by hand also need the new tool group (and a `WriteApprovals`):
 `tools/tool-registry.spec.ts`, `agent/agent.service.spec.ts`, and `chat/chat.controller.spec.ts`
@@ -242,7 +244,8 @@ the skills folder copied in (or `AGENTIC_CMS_SKILLS_DIR` pointed at it).
 
 ### Write approvals
 
-A tool that writes to an outside system (`comment_google_doc`, `add_pptx_comments`) cannot be run
+A tool that writes to an outside system (such as `comment_google_doc`, `add_pptx_comments` or
+`edit_pptx`) cannot be run
 by the model alone. When the model calls it, `ToolRegistry` runs `prepareApproval` (permissions and
 the resolved CMS deliverable, file, version and snapshot), stores the validated call and a
 server-only binding of that file in `WriteApprovals`, and streams `approval_required` with the
@@ -264,7 +267,7 @@ with their own user.
   server instances. The per-user hourly limit resets with it.
 - Search excerpts are unverified leads. There is no full-page `read_web_source` yet.
 - Week 2 review UI and review skills are not connected. OTCR Bot and MCP clients can read Google
-  Docs submissions and post anchored comments. PowerPoint review is available in OTCR Bot only;
+  Docs submissions and post anchored comments. PowerPoint review and editing are available in OTCR Bot only;
   its tools are not registered on MCP.
 - Google Docs comments need the document shared with the bot's service account as Commenter or
   Editor. A document shared only as Viewer can be read but not commented on, and a public link
@@ -299,6 +302,23 @@ have no Drive storage), so a consultant copies the template and shares it; plain
 See [agentic-cms-google-docs-editing.md](agentic-cms-google-docs-editing.md) and the
 [tool contracts](agentic-cms-mcp-contracts.md#edit_google_doc). Changes here need Isaiah's review.
 
+### PowerPoint editing
+
+`edit_pptx` changes text on a slide or adds a simple slide, after the user presses **Make this edit**.
+The upload is guarded by the reviewed eTag, and the saved deck is downloaded again and checked.
+The new slide's format is exploratory, not an OTCR standard. After two failed live runs
+and fixes, the operator reported that every manual test passed on 2026-11-29. The OneDrive version
+history matches the saved changes. File sharing levels have not been tested. Before merging with `group1/review-integration`, editing must follow its hidden-slide rule. See
+[agentic-cms-pptx-editing.md](agentic-cms-pptx-editing.md) for the interface, permissions, demo
+steps, test results and limits.
+
+### PowerPoint preview
+
+The Documents tab shows a submitted deck in Microsoft's view-only viewer. `POST
+/agentic-cms/pptx/preview` uses the shared `view` check and returns a short-lived link. **The link
+works like a password:** anyone who has it can view the deck without signing in until it expires.
+Never log, store or cache it. Isaiah needs to review this before launch. See [the CMS preview](agentic-cms-pptx-editing.md#the-cms-preview).
+
 ### PowerPoint review
 
 `fetch_pptx_content`, `get_pptx_slide_images`, and `add_pptx_comments` accept a
@@ -307,7 +327,10 @@ checks deliverable access and resolves the stored link; tools do not accept arbi
 Posting additionally requires an admin, the project's PM, or an LC with project access.
 Only HTTPS OneDrive/SharePoint share links are supported.
 
-The read returns the snapshot values needed for posting. A changed source or expired/missing
+The read returns `deckVersion`, the short code `add_pptx_comments` needs. OTCR Bot cannot send the
+eTag, because models often escape its quotation marks incorrectly. Server code that calls the
+tool's `run()` directly may still pass the exact `etag` from the read. Uploads always use the
+server's own eTag. A changed source or expired/missing
 process-local snapshot requires a fresh read and review. Existing comments that cannot be safely
 preserved cause a text fallback rather than rewriting their parts. Findings are drafts unless
 the user asks to post them; receiving slide images never forces a write. Image payloads are
