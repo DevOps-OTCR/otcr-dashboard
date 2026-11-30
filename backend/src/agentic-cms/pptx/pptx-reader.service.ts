@@ -4,6 +4,7 @@ import { posix } from 'node:path';
 import * as JSZip from 'jszip';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { DeckContent, ShapeInfo, SlideContent } from './pptx.types';
+import { parseXml, relationshipId, slideIdNodes } from './pptx-xml';
 
 export async function loadPptx(buffer: Buffer): Promise<any> {
   if (buffer.length > 25 * 1024 * 1024) throw new Error('PPTX exceeds the 25 MB review limit.');
@@ -202,11 +203,8 @@ export class PptxReaderService {
     }
 
     // Preserve the distinct numeric id and namespaced relationship id, regardless of attribute order.
-    const idParser = new XMLParser({ ignoreAttributes: false, parseAttributeValue: false, processEntities: false });
-    const sldIds = [...presXml.matchAll(/<(?:[A-Za-z_][\w.-]*:)?sldId\b[^>]*\/?>/g)].map(([tag]) => {
-      const parsed = Object.values(idParser.parse(tag.replace(/\/?>$/, '/>')))[0] as Record<string, string>;
-      return { id: parsed['@_id'], rel: Object.entries(parsed).find(([key]) => key.startsWith('@_') && key.endsWith(':id'))?.[1] };
-    });
+    // Only the presentation's own list counts: section lists repeat each id without a relationship.
+    const sldIds = slideIdNodes(parseXml(presXml)).map((node) => ({ id: node.attrs.id, rel: relationshipId(node) }));
     if (sldIds.length > 200) throw new Error('PPTX exceeds the 200 slide review limit.');
 
     const slides: SlideContent[] = [];
