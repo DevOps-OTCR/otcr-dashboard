@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { PptxEditService } from './pptx/pptx-edit.service';
+import { PptxPreviewController } from './pptx/pptx-preview.controller';
+import { PptxPreviewService } from './pptx/pptx-preview.service';
 import { PptxSubmissionService } from './pptx/pptx-submission.service';
 import { PptxModule } from './pptx/pptx.module';
 import { AgentService } from './agent/agent.service';
@@ -32,7 +34,7 @@ import { WriteApprovals } from './tools/write-approvals';
 
 @Module({
   imports: [FeatureFlagsModule, PrismaModule, ProjectsModule, PptxModule],
-  controllers: [AgenticCmsController, McpController, ChatController],
+  controllers: [AgenticCmsController, McpController, ChatController, PptxPreviewController],
   providers: [
     CmsReadAccessService,
     CmsReadService,
@@ -49,6 +51,7 @@ import { WriteApprovals } from './tools/write-approvals';
     LoadSkillTool,
     CmsReadTools,
     PptxSubmissionService,
+    PptxPreviewService,
     PptxReviewTools,
     PptxEditService,
     PptxEditTools,
