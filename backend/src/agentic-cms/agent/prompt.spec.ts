@@ -40,6 +40,18 @@ describe('buildSystemPrompt', () => {
     expect(p).toMatch(/anchorVerified=false/);
   });
 
+  it('tells the model to copy deckVersion when posting PowerPoint comments', () => {
+    expect(buildSystemPrompt({ ...base, tools: ['fetch_pptx_content', 'add_pptx_comments'] })).toContain('the deckVersion returned by fetch_pptx_content');
+  });
+
+  it('adds the PowerPoint edit rule only when edit_pptx is available', () => {
+    expect(buildSystemPrompt({ ...base, tools: ['fetch_pptx_content'] })).not.toContain('edit_pptx');
+    const p = buildSystemPrompt({ ...base, tools: ['fetch_pptx_content', 'edit_pptx'] });
+    expect(p).toContain('saves nothing until the user presses "Make this edit"');
+    expect(p).toContain('title on its cover slide');
+    expect(p).toContain('do not retry');
+  });
+
   it('adds the edit rule only when edit_google_doc is available, with no document text', () => {
     expect(buildSystemPrompt({ ...base, tools: ['read_google_doc', 'comment_google_doc'] })).not.toContain('edit_google_doc');
     const p = buildSystemPrompt({ ...base, tools: ['read_google_doc', 'edit_google_doc'] });

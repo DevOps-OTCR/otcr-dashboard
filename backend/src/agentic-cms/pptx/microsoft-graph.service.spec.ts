@@ -29,6 +29,15 @@ describe('Microsoft Graph trust boundaries', () => {
     expect((await graph.resolveLink('https://tenant.sharepoint.com/deck')).eTag).toBe(ref.eTag);
   });
 
+  it('reads the current version of the same file, not of whatever the link points to now', async () => {
+    token();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ eTag: '"opaque,8"' })));
+    expect(await graph.currentETag(ref)).toBe('"opaque,8"');
+    expect(fetchMock.mock.calls[1][0]).toBe('https://graph.microsoft.com/v1.0/drives/drive/items/item?$select=eTag');
+    fetchMock.mockResolvedValueOnce(new Response('{}'));
+    await expect(graph.currentETag(ref)).rejects.toThrow('incomplete file reference');
+  });
+
   it.each(['', '*', '"different"'])('rejects invalid write precondition %s without an upload', async (etag) => {
     expect((await graph.uploadPptx(ref, Buffer.from('pptx'), etag)).status).toBe(412);
     expect(fetchMock).not.toHaveBeenCalled();

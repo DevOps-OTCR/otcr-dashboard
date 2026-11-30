@@ -89,6 +89,15 @@ export class MicrosoftGraphService {
     return { itemId: item.id, driveId: item.parentReference.driveId, eTag: item.eTag, directDownload: false };
   }
 
+  /** The file's current version, looked up by item rather than by share link. */
+  async currentETag(ref: DriveItemRef, signal?: AbortSignal): Promise<string> {
+    const item = await this.graphJson<{ eTag?: string }>(
+      `${GRAPH_BASE}/drives/${encodeURIComponent(ref.driveId)}/items/${encodeURIComponent(ref.itemId)}?$select=eTag`, signal,
+    );
+    if (!item.eTag) throw new GraphError('UNKNOWN', 'Graph returned an incomplete file reference.');
+    return item.eTag;
+  }
+
   async downloadPptx(ref: DriveItemRef, signal?: AbortSignal): Promise<Buffer> {
     if (ref.directDownload) throw new GraphError('NOT_FOUND', 'Direct download links are unsupported.');
     return this.downloadBuffer(`${GRAPH_BASE}/drives/${encodeURIComponent(ref.driveId)}/items/${encodeURIComponent(ref.itemId)}/content`, signal);

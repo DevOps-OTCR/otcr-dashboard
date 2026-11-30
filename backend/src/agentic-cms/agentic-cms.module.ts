@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
 import { ProjectsModule } from '../projects/projects.module';
+import { PptxEditService } from './pptx/pptx-edit.service';
+import { PptxSubmissionService } from './pptx/pptx-submission.service';
 import { PptxModule } from './pptx/pptx.module';
 import { AgentService } from './agent/agent.service';
 import { ConversationStore } from './agent/conversation.store';
@@ -22,6 +24,7 @@ import { CmsReadTools } from './tools/cms-read.tools';
 import { GoogleDocEditTools } from './tools/google-doc-edit.tools';
 import { GoogleDocTools } from './tools/google-doc.tools';
 import { LoadSkillTool } from './tools/load-skill.tool';
+import { PptxEditTools } from './tools/pptx-edit.tools';
 import { PptxReviewTools } from './tools/pptx-review.tools';
 import { ToolRegistry } from './tools/tool-registry';
 import { WebSearchTool } from './tools/web-search.tool';
@@ -45,7 +48,10 @@ import { WriteApprovals } from './tools/write-approvals';
     WebSearchTool,
     LoadSkillTool,
     CmsReadTools,
+    PptxSubmissionService,
     PptxReviewTools,
+    PptxEditService,
+    PptxEditTools,
     GoogleDocTools,
     GoogleDocEditTools,
     GoogleDocEditService,

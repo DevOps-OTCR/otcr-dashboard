@@ -17,6 +17,7 @@ import { CmsReadService } from '../reads/cms-read.service';
 import { CmsReadTools } from '../tools/cms-read.tools';
 import { GoogleDocEditTools } from '../tools/google-doc-edit.tools';
 import { GoogleDocTools } from '../tools/google-doc.tools';
+import { PptxEditTools } from '../tools/pptx-edit.tools';
 import { PptxReviewTools } from '../tools/pptx-review.tools';
 import { LoadSkillTool } from '../tools/load-skill.tool';
 import { ToolRegistry } from '../tools/tool-registry';
@@ -76,6 +77,7 @@ describe('POST /agentic-cms/chat', () => {
         { provide: GoogleDocTools, useValue: { tools: [] } },
         { provide: GoogleDocEditTools, useValue: { tools: [] } },
         { provide: PptxReviewTools, useValue: { tools: [] } },
+        { provide: PptxEditTools, useValue: { tools: [] } },
         { provide: CmsReadService, useValue: {} },
         { provide: CmsReadAccessService, useValue: access },
         TavilySearchClient,

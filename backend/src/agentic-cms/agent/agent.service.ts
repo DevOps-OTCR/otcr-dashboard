@@ -136,7 +136,7 @@ export class AgentService {
     if (input.approvalId) {
       const stored = this.tools.takeApproval(input.approvalId, { userId: input.user.id, projectId: input.projectId, conversationId: convo.id });
       if (!stored) {
-        const notice = 'That approval expired or was already used. Ask me to prepare the comments again.';
+        const notice = 'That approval expired or was already used. Ask me to prepare it again.';
         send({ type: 'text_delta', text: notice });
         await this.store.append(convo.id, [...turnMessages, assistantMessage(notice, [])]);
         return;

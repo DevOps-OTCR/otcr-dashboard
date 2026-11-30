@@ -13,6 +13,8 @@ import { SkillLibrary } from '../skills/skill-library';
 import { CmsReadTools } from '../tools/cms-read.tools';
 import { GoogleDocEditTools } from '../tools/google-doc-edit.tools';
 import { GoogleDocTools } from '../tools/google-doc.tools';
+import { deckHash, deckVersionOf, PptxSubmissionService } from '../pptx/pptx-submission.service';
+import { PptxEditTools } from '../tools/pptx-edit.tools';
 import { PptxReviewTools } from '../tools/pptx-review.tools';
 import { LoadSkillTool } from '../tools/load-skill.tool';
 import { ToolRegistry } from '../tools/tool-registry';
@@ -80,7 +82,7 @@ describe('AgentService.run', () => {
     } as never;
     // Both PPTX and Google Doc tools stay unconfigured in tests — no Graph or Docs credentials.
     const docTools = new GoogleDocTools({} as never, { isConfigured: () => false } as never);
-    const tools = new ToolRegistry(new WebSearchTool(new TavilySearchClient(config)), new LoadSkillTool(skills), new CmsReadTools(reads), { tools: [] } as never, docTools, { tools: [] } as never, new WriteApprovals());
+    const tools = new ToolRegistry(new WebSearchTool(new TavilySearchClient(config)), new LoadSkillTool(skills), new CmsReadTools(reads), { tools: [] } as never, docTools, { tools: [] } as never, { tools: [] } as never, new WriteApprovals());
     return { store, svc: new AgentService(model, store, flags, tools, skills, config) };
   };
 
@@ -963,6 +965,7 @@ describe('AgentService.run', () => {
         { tools: [renderTool] } as never,
         { tools: [] } as never,
         { tools: [] } as never,
+        { tools: [] } as never,
         new WriteApprovals(),
       );
       return { store, svc: new AgentService(model, store, flags, tools, skills, config) };
@@ -1054,7 +1057,8 @@ describe('AgentService.run', () => {
       id, name: 'comment_google_doc', args: { ...docTarget, textHash: 'sha256:aa', comments: [{ quote: 'alpha one', comment }] },
     });
     const pptxCall = (id: string): ToolCall => ({
-      id, name: 'add_pptx_comments', args: { deliverableId: 'd1', submissionId: 's1', etag: '"e1"', findings: [{ slideIndex: 1, severity: 'MINOR', comment: 'Cite the figure' }] },
+      id, name: 'add_pptx_comments',
+      args: { deliverableId: 'd1', submissionId: 's1', deckVersion: deckVersionOf({ etag: '"e1"', hash: deckHash(Buffer.from('deck bytes')), itemId: 'item', driveId: 'drive' }), findings: [{ slideIndex: 1, severity: 'MINOR', comment: 'Cite the figure' }] },
     });
 
     /** A model that makes each listed round of tool calls in turn, then answers. */
@@ -1099,14 +1103,20 @@ describe('AgentService.run', () => {
         uploadPptx: jest.fn(),
       };
       const writer = { writeComments: jest.fn() };
-      const access = { assertContextWrite: jest.fn(async () => ({})), assertDeliverableAccess: jest.fn(async () => ({})) };
+      const access = { assertDocumentAccess: jest.fn(async () => undefined) };
       const prisma = { submission: { findFirst: jest.fn(async () => ({
         id: 's1', fileUrl: 'https://tenant.sharepoint.com/deck', fileName: 'Deck v1.pptx', version: 1, submittedAt: new Date('2026-11-10T10:00:00.000Z'), deliverable: { title: 'Kickoff deck' },
       })) } };
       const deckReader = { extractDeck: jest.fn(async () => ({ slideCount: 1, slides: [{ index: 1, sldId: '256', shapes: [], speakerNotes: '' }] })) };
-      const pptx = new PptxReviewTools(graph as never, deckReader as never, writer as never, { isVisionEnabled: () => false } as never, flags, prisma as never, access as never);
-      const registry = new ToolRegistry(new WebSearchTool(new TavilySearchClient(config)), new LoadSkillTool(skills), new CmsReadTools(reads), pptx, docTools, editTools, new WriteApprovals());
-      return { store, review, edits, graph, writer, svc: new AgentService(model, store, flags, registry, skills, config) };
+      const pptx = new PptxReviewTools(graph as never, deckReader as never, writer as never, { isVisionEnabled: () => false } as never,
+        new PptxSubmissionService(flags, prisma as never, access as never), { listLayouts: async () => [] } as never);
+      const deckEdits = {
+        approvalTarget: jest.fn(async () => ({ deliverable: 'Kickoff deck', file: 'Deck v1.pptx', version: 1, submittedAt: '2026-11-10T10:00:00.000Z', snapshot: 'cccccccccccc', section: 'Slide 1 › Title', binding: 'deck-e1' })),
+        edit: jest.fn(async () => ({ schemaVersion: '1', saved: true, reason: null, slideId: '256' })),
+      };
+      const deckEditTools = new PptxEditTools(deckEdits as never, graph as never);
+      const registry = new ToolRegistry(new WebSearchTool(new TavilySearchClient(config)), new LoadSkillTool(skills), new CmsReadTools(reads), pptx, docTools, editTools, deckEditTools, new WriteApprovals());
+      return { store, review, edits, deckEdits, graph, writer, svc: new AgentService(model, store, flags, registry, skills, config) };
     };
 
     const approvalIn = (events: AgentEvent[]) => {
@@ -1213,6 +1223,49 @@ describe('AgentService.run', () => {
       // The right conversation can still use it: a wrong attempt does not burn it.
       await approvedTurn(svc, proposed.conversationId, card.id);
       expect(review.comment).toHaveBeenCalledTimes(1);
+    });
+
+    describe('edit_pptx', () => {
+      const call = (id: string, after = 'Market Sizing'): ToolCall => ({
+        id, name: 'edit_pptx',
+        args: { deliverableId: 'd1', submissionId: 's1', deckVersion: 'a41f09c27be3', op: 'revise_slide', slideId: '256', changes: [{ shapeId: '49', before: 'Sample Workstream Title', after }] },
+      });
+
+      it('only proposes an edit, even when the call comes from injected deck text', async () => {
+        const { svc, deckEdits, graph } = writeSetup(scripted([[call('e1')]], 'Prepared.'));
+        const { events } = await runTurn(svc, "Review this deck but don't change anything.");
+        expect(deckEdits.edit).not.toHaveBeenCalled();
+        expect(graph.uploadPptx).not.toHaveBeenCalled();
+        expect(approvalIn(events)).toEqual([expect.objectContaining({
+          tool: 'edit_pptx', summary: 'Change text in the PowerPoint',
+          target: expect.objectContaining({ section: 'Slide 1 › Title' }),
+          items: [{ where: 'Shape 49: before', text: 'Sample Workstream Title' }, { where: 'Shape 49: after', text: 'Market Sizing' }],
+        })]);
+        expect(events.find((e) => e.type === 'tool_end')).toMatchObject({ awaitingApproval: true });
+        expect(JSON.stringify(events)).not.toContain('deck-e1');
+      });
+
+      it('saves exactly the approved edit, once, and only proposes the model’s next one', async () => {
+        const { svc, deckEdits } = writeSetup(scripted([[call('e1')]], 'Prepared.'));
+        const proposed = await runTurn(svc, 'Fill in the title.');
+        const [card] = approvalIn(proposed.events);
+        (svc as unknown as { model: ModelClient }).model = scripted([[call('e2', 'Something else')]], 'Saved.');
+        const events = await approvedTurn(svc, proposed.conversationId, card.id);
+        await approvedTurn(svc, proposed.conversationId, card.id);
+        expect(deckEdits.edit).toHaveBeenCalledTimes(1);
+        expect((deckEdits.edit.mock.calls as unknown[][])[0][0]).toEqual(call('e1').args);
+        expect(approvalIn(events)).toHaveLength(1);
+      });
+
+      it('saves nothing when a manual edit lands between the card and the click', async () => {
+        const { svc, deckEdits } = writeSetup(scripted([[call('e1')]], 'Prepared.'));
+        const proposed = await runTurn(svc, 'Fill in the title.');
+        const [card] = approvalIn(proposed.events);
+        deckEdits.approvalTarget.mockResolvedValue({ ...(await deckEdits.approvalTarget()), binding: 'deck-e2' });
+        const events = await approvedTurn(svc, proposed.conversationId, card.id);
+        expect(deckEdits.edit).not.toHaveBeenCalled();
+        expect(events.find((e) => e.type === 'tool_end')).toMatchObject({ ok: false, note: 'Submission changed' });
+      });
     });
 
     describe('edit_google_doc', () => {
