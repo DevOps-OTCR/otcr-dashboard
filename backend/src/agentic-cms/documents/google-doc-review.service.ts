@@ -153,7 +153,7 @@ export class GoogleDocReviewService {
 
   async read(user: CmsReader, input: z.infer<typeof readGoogleDocInput>, signal?: AbortSignal): Promise<z.infer<typeof readGoogleDocOutput>> {
     signal?.throwIfAborted();
-    await this.access.assertDeliverableAccess(user, input.projectId, input.deliverableId);
+    await this.access.assertDocumentAccess(user, input, 'view');
     const snap = await this.snapshot(user, input, signal);
     let used = 0;
     const paragraphs = [];
@@ -173,9 +173,7 @@ export class GoogleDocReviewService {
   }
 
   async assertCommentAccess(user: CmsReader, input: z.infer<typeof readGoogleDocInput>): Promise<string> {
-    // Posting is a reviewer action: same roles that may write project context (admin, LC, the project's PM).
-    await this.access.assertContextWrite(user, input.projectId);
-    await this.access.assertDeliverableAccess(user, input.projectId, input.deliverableId);
+    await this.access.assertDocumentAccess(user, input, 'comment');
     return (await this.submissionLink(input)).documentId;
   }
 

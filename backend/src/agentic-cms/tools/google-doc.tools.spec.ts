@@ -243,7 +243,7 @@ describe('GoogleDocTools', () => {
     const para = (s: number, t: string) => ({ startIndex: s, endIndex: s + t.length, paragraph: { elements: [{ startIndex: s, endIndex: s + t.length, textRun: { content: t } }] } });
     const doc = { title: 'T', revisionId: 'r1', body: { content: [para(1, 'alpha one here\n'), para(16, 'beta two here\n'), para(30, 'gamma three here\n')] } };
     const prisma = { submission: { findFirst: async () => ({ id: 'sub1', fileUrl: 'https://docs.google.com/document/d/1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/edit' }) } };
-    const access = { assertDeliverableAccess: async () => {}, assertContextWrite: async () => {} };
+    const access = { assertDocumentAccess: async () => {} };
     const okFlags = { assertAgenticCmsEnabledFor: () => {} };
 
     function realTool(insert: jest.Mock, opts: { flags?: unknown; getDocument?: jest.Mock } = {}) {

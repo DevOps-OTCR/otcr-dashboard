@@ -34,7 +34,7 @@ function setup(over: { docs?: unknown[]; flags?: jest.Mock; batchUpdate?: jest.M
         : over.submission)),
     },
   };
-  const access = { assertDeliverableAccess: jest.fn(async () => undefined), assertContextWrite: jest.fn(async () => undefined) };
+  const access = { assertDocumentAccess: jest.fn(async () => undefined) };
   const flags = { assertAgenticCmsEnabledFor: over.flags ?? jest.fn(() => { log.push('flag'); }) };
   const client = {
     isConfigured: jest.fn(() => over.configured ?? true),
@@ -59,19 +59,16 @@ describe('GoogleDocEditService: flag and permissions', () => {
 
   it('refuses before any Google call when the user may not post to the project', async () => {
     const { service, access, client } = setup();
-    access.assertContextWrite.mockRejectedValue(new Error('FORBIDDEN'));
+    access.assertDocumentAccess.mockRejectedValue(new Error('FORBIDDEN'));
     await expect(service.edit(user, editInput())).rejects.toThrow('FORBIDDEN');
     await expect(service.editApprovalTarget(user, editInput())).rejects.toThrow('FORBIDDEN');
     await expect(service.setupSections(user, { ...ids, titles: ['Findings'] })).rejects.toThrow('FORBIDDEN');
+    expect((access.assertDocumentAccess.mock.calls as unknown[][]).map((call) => call[2])).toEqual(['edit', 'edit', 'edit']);
     expect(client.getDocument).not.toHaveBeenCalled();
   });
 
-  it('refuses without deliverable access, and for a submission outside the deliverable', async () => {
-    const denied = setup();
-    denied.access.assertDeliverableAccess.mockRejectedValue(new Error('FORBIDDEN'));
-    await expect(denied.service.edit(user, editInput())).rejects.toThrow('FORBIDDEN');
-    expect(denied.client.getDocument).not.toHaveBeenCalled();
-
+  // Deliverable access is covered with the real rules in authorization/document-access.spec.ts.
+  it('refuses a submission outside the deliverable', async () => {
     const missing = setup({ submission: null });
     expect(await codeOf(missing.service.edit(user, editInput()))).toBe('NOT_FOUND_OR_FORBIDDEN');
     expect(missing.prisma.submission.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'sub1', deliverableId: 'd1' } }));

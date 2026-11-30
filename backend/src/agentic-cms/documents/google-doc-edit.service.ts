@@ -205,9 +205,7 @@ export class GoogleDocEditService implements GoogleDocEditApi {
   }
 
   private async assertEditAccess(user: CmsReader, input: { projectId: string; deliverableId: string; submissionId: string }): Promise<Link> {
-    // Editing is a reviewer action: same roles that may post comments (admin, LC, the project's PM).
-    await this.access.assertContextWrite(user, input.projectId);
-    await this.access.assertDeliverableAccess(user, input.projectId, input.deliverableId);
+    await this.access.assertDocumentAccess(user, input, 'edit');
     return findSubmissionLink(this.prisma, input);
   }
 

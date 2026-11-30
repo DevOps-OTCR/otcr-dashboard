@@ -35,7 +35,7 @@ const insertMock = (impl: Insert = async () => posted('k')) => jest.fn(impl);
 
 function setup(over: { getDocument?: jest.Mock; insertComment?: jest.Mock; flags?: jest.Mock; configured?: boolean; submission?: unknown } = {}) {
   const prisma = { submission: { findFirst: jest.fn(async () => (over.submission === undefined ? { id: 'sub1', fileUrl: FILE_URL } : over.submission)) } };
-  const access = { assertDeliverableAccess: jest.fn(async () => undefined), assertContextWrite: jest.fn(async () => undefined) };
+  const access = { assertDocumentAccess: jest.fn(async () => undefined) };
   const flags = { assertAgenticCmsEnabledFor: over.flags ?? jest.fn() };
   const client = {
     isConfigured: jest.fn(() => over.configured ?? true),
@@ -128,7 +128,7 @@ describe('GoogleDocReviewService.approvalTarget', () => {
 
   it('refuses a user who may not post', async () => {
     const { service, access } = setup({ submission: file({}) });
-    access.assertContextWrite.mockRejectedValue(new NotFoundException({ code: 'NOT_FOUND_OR_FORBIDDEN', message: 'x' }));
+    access.assertDocumentAccess.mockRejectedValue(new NotFoundException({ code: 'NOT_FOUND_OR_FORBIDDEN', message: 'x' }));
     await expect(service.approvalTarget(user, input)).rejects.toBeInstanceOf(NotFoundException);
   });
 });
