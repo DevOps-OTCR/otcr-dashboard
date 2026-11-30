@@ -268,8 +268,90 @@ test('shows a submitted Google Doc and reloads it after an approved edit', async
 test('says when a deliverable has no Google Doc', async t => {
   const page = await documentsPage(t);
   await page.getByRole('combobox', { name: 'Deliverable' }).selectOption({ label: 'Slides only' });
-  await page.getByText('No Google Doc submissions for this deliverable.').waitFor();
+  await page.getByText('No Google Doc or PowerPoint submissions for this deliverable.').waitFor();
   assert.equal(await page.locator('iframe').count(), 0);
+});
+
+const chooseDeck = page => page.getByRole('combobox', { name: 'Deliverable' }).selectOption({ label: 'Deck review' });
+const previewFrame = page => page.locator('iframe[title="PowerPoint preview"]');
+const previewCalls = page => page.evaluate(() => window.previews.calls.map(call => call.body));
+
+test('previews a submitted PowerPoint in a locked-down frame and gets a new link for every reload', async t => {
+  const page = await documentsPage(t);
+  await chooseDeck(page);
+  const frame = previewFrame(page);
+  await frame.waitFor({ state: 'attached' });
+  assert.deepEqual(await page.getByRole('combobox', { name: 'Submission' }).locator('option').allTextContents(),
+    ['v2 - Deck two (PowerPoint)', 'v1 - Deck one (PowerPoint)']);
+  assert.deepEqual(await previewCalls(page), [{ projectId: 'p1', deliverableId: 'd3', submissionId: 's5' }]);
+  assert.equal(await frame.getAttribute('src'), 'https://tenant.sharepoint.com/embed.aspx?access_token=synthetic-s5-1');
+  assert.equal(await frame.getAttribute('referrerpolicy'), 'no-referrer');
+  // Forms are needed to load slides. Downloads, pop-ups and leaving the page must stay blocked.
+  assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts allow-same-origin allow-forms');
+  assert.equal(await page.getByRole('link', { name: 'Open in PowerPoint' }).getAttribute('href'), 'https://tenant.sharepoint.com/:p:/g/two');
+
+  await page.evaluate(() => window.dispatchEvent(new Event('agentic-cms:doc-edited')));
+  await page.locator('iframe[src$="synthetic-s5-2"]').waitFor({ state: 'attached' });
+  await page.getByRole('button', { name: 'Refresh preview' }).click();
+  await page.locator('iframe[src$="synthetic-s5-3"]').waitFor({ state: 'attached' });
+  assert.equal(await frame.count(), 1);
+
+  // The link works like a password, so it must appear only in the frame.
+  const leaked = await page.evaluate(() => {
+    const links = [...document.querySelectorAll('a')].map(a => a.href).join(' ');
+    return [location.href, links, document.body.innerText, JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some(text => text.includes('access_token'));
+  });
+  assert.equal(leaked, false);
+});
+
+test('shows why a preview failed, removes the old one, and can be refreshed', async t => {
+  const page = await documentsPage(t);
+  await chooseDeck(page);
+  await previewFrame(page).waitFor({ state: 'attached' });
+
+  await page.evaluate(() => { window.previewFailure = { code: 'DECK_PREVIEW_NO_ACCESS', message: 'Ask the owner to share it.' }; });
+  await page.getByRole('button', { name: 'Refresh preview' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Ask the owner to share it.' }).waitFor();
+  assert.equal(await previewFrame(page).count(), 0);
+
+  // Only messages from the preview endpoint are shown.
+  await page.evaluate(() => { window.previewFailure = { code: 'OTHER', message: 'internal detail' }; });
+  await page.getByRole('button', { name: 'Refresh preview' }).click();
+  await page.getByRole('alert').filter({ hasText: 'The preview could not be loaded.' }).waitFor();
+  assert.equal(await page.getByText('internal detail').count(), 0);
+
+  await page.evaluate(() => { window.previewFailure = undefined; window.previewUrl = 'https://evil.test/embed'; });
+  await page.getByRole('button', { name: 'Refresh preview' }).click();
+  await page.getByRole('status').waitFor({ state: 'detached' });
+  assert.equal(await previewFrame(page).count(), 0);
+
+  await page.evaluate(() => { window.previewUrl = undefined; });
+  await page.getByRole('button', { name: 'Refresh preview' }).click();
+  await previewFrame(page).waitFor({ state: 'attached' });
+  assert.equal(await page.getByRole('alert').count(), 0);
+});
+
+test('a slow preview of one deck never replaces the deck chosen after it', async t => {
+  const page = await documentsPage(t);
+  await page.evaluate(() => { window.holdPreviews = true; });
+  await chooseDeck(page);
+  await page.waitForFunction(() => window.previews.calls[0]?.finish);
+  await page.getByRole('combobox', { name: 'Submission' }).selectOption({ label: 'v1 - Deck one (PowerPoint)' });
+  await page.waitForFunction(() => window.previews.calls[1]?.finish);
+  assert.equal(await page.evaluate(() => window.previews.calls[0].aborted()), true);
+
+  await page.evaluate(() => window.previews.calls[1].finish());
+  await page.locator('iframe[src$="synthetic-s4-2"]').waitFor({ state: 'attached' });
+  await page.evaluate(() => window.previews.calls[0].finish());
+  await page.waitForTimeout(100);
+  assert.equal(await previewFrame(page).getAttribute('src'), 'https://tenant.sharepoint.com/embed.aspx?access_token=synthetic-s4-2');
+
+  // Leaving the tab removes the frame and cancels any request still in flight.
+  await page.getByRole('button', { name: 'Refresh preview' }).click();
+  await page.waitForFunction(() => window.previews.calls[2]?.finish);
+  await page.getByRole('tab', { name: 'Project Context' }).click();
+  assert.equal(await page.evaluate(() => window.previews.calls[2].aborted()), true);
+  assert.equal(await previewFrame(page).count(), 0);
 });
 
 test('Documents ignores a deliverables response for a project no longer selected', async t => {

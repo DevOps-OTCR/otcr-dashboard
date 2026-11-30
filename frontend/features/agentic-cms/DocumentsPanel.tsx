@@ -2,14 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
-import { DOC_EDITED_EVENT, docSubmissions, googleDocEmbed } from './documents';
+import { DeckPreview } from './DeckPreview';
+import { DOC_EDITED_EVENT, googleDocEmbed, powerPointLink, previewSubmissions } from './documents';
 
 type Submission = { id: string; fileName?: string | null; fileUrl?: string | null; version?: number; submittedAt?: string };
 type Deliverable = { id: string; title: string };
 
 /**
- * Shows a submission's Google Doc next to OTCR Bot. Reads only CMS data the user can already see
- * (the deliverables endpoints apply the usual permissions); the frame uses the viewer's own Google session.
+ * Shows a submitted Google Doc or PowerPoint next to OTCR Bot. Lists only CMS data the user can already
+ * see (the deliverables endpoints apply the usual permissions). Google Docs use the viewer's own Google
+ * session; PowerPoint uses a short-lived link the backend creates after checking access (see DeckPreview).
  */
 export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string; onDeliverable: (id: string | undefined) => void }) {
   const [deliverables, setDeliverables] = useState<Deliverable[] | null>(null);
@@ -50,7 +52,7 @@ export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string
     api.get(`/deliverables/${id}`)
       .then(({ data }) => {
         if (current !== request.current) return;
-        const docs = docSubmissions<Submission>(data?.submissions);
+        const docs = previewSubmissions<Submission>(data?.submissions);
         setSubmissions(docs);
         setSubmissionId(docs[0]?.id ?? '');
       })
@@ -59,10 +61,11 @@ export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string
 
   const selected = submissions?.find((s) => s.id === submissionId);
   const embed = selected?.fileUrl ? googleDocEmbed(selected.fileUrl) : null;
+  const deckUrl = embed ? null : powerPointLink(selected?.fileUrl);
 
   return (
     <section className="space-y-3">
-      <h2>Submitted Google Docs</h2>
+      <h2>Submitted documents</h2>
       {error && <p role="alert" className="text-sm">{error}</p>}
       {deliverables === null && !error && <p role="status">Loading deliverables...</p>}
       {deliverables?.length === 0 && <p>No deliverables in this project.</p>}
@@ -75,13 +78,16 @@ export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string
         </label>
       )}
       {deliverableId && submissions === null && !error && <p role="status">Loading submissions...</p>}
-      {submissions?.length === 0 && <p>No Google Doc submissions for this deliverable.</p>}
+      {submissions?.length === 0 && <p>No Google Doc or PowerPoint submissions for this deliverable.</p>}
       {submissions && submissions.length > 0 && (
         <label className="block text-sm">Submission
           <select aria-label="Submission" value={submissionId} onChange={(e) => setSubmissionId(e.target.value)} className="my-1 w-full rounded border p-2">
-            {submissions.map((s) => <option key={s.id} value={s.id}>{`v${s.version ?? '?'} - ${s.fileName || 'Google Doc'}`}</option>)}
+            {submissions.map((s) => <option key={s.id} value={s.id}>{`v${s.version ?? '?'} - ${s.fileName || 'Document'}${powerPointLink(s.fileUrl) ? ' (PowerPoint)' : ''}`}</option>)}
           </select>
         </label>
+      )}
+      {deckUrl && (
+        <DeckPreview key={submissionId} projectId={projectId} deliverableId={deliverableId} submissionId={submissionId} openUrl={deckUrl} />
       )}
       {embed && (
         <div className="space-y-2">

@@ -10,7 +10,7 @@ function load(file) {
   const code = ts.transpileModule(fs.readFileSync(`${__dirname}/../../features/agentic-cms/${file}`, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
   }).outputText;
-  vm.runInNewContext(code, { exports });
+  vm.runInNewContext(code, { exports, URL }); // URL is a browser global that a bare sandbox lacks
   return exports;
 }
 
@@ -114,12 +114,39 @@ test('documents: embeds Google Doc links only, keeping a valid tab', () => {
     assert.equal(googleDocEmbed(bad), null);
 });
 
-test('documents: lists Google Doc submissions newest first', () => {
-  const { docSubmissions } = docs();
+test('documents: lists Google Doc and PowerPoint submissions newest first', () => {
+  const { previewSubmissions } = docs();
   const doc = (v, at) => ({ fileUrl: `https://docs.google.com/document/d/${ID}/edit`, version: v, submittedAt: at });
-  const out = docSubmissions([doc(1, '2026-11-01'), { fileUrl: 'https://x.test/a.pptx', version: 3, submittedAt: '2026-11-03' }, { fileUrl: null, version: 4 }, doc(2, '2026-11-02')]);
-  assert.deepEqual(out.map(s => s.version), [2, 1]);
-  assert.deepEqual(JSON.parse(JSON.stringify(docSubmissions(undefined))), []);
+  const deck = { fileUrl: 'https://tenant.sharepoint.com/:p:/g/abc', version: 5, submittedAt: '2026-11-04' };
+  const out = previewSubmissions([doc(1, '2026-11-01'), deck, { fileUrl: 'https://x.test/a.pptx', version: 3, submittedAt: '2026-11-03' }, { fileUrl: null, version: 4 }, doc(2, '2026-11-02')]);
+  assert.deepEqual(out.map(s => s.version), [5, 2, 1]);
+  assert.deepEqual(JSON.parse(JSON.stringify(previewSubmissions(undefined))), []);
+});
+
+test('documents: recognizes only PowerPoint links in OneDrive for Business or SharePoint', () => {
+  const { powerPointLink } = docs();
+  for (const good of ['https://tenant-my.sharepoint.com/:p:/g/personal/x/abc?e=1', 'https://tenant.sharepoint.com/sites/a/Deck.PPTX',
+    'https://tenant.sharepoint.com/_layouts/15/Doc.aspx?sourcedoc=1&file=Deck.pptx&action=edit'])
+    assert.equal(powerPointLink(good), good);
+  for (const bad of ['https://tenant.sharepoint.com/:w:/g/abc', 'https://tenant.sharepoint.com/:x:/g/a.pptx', 'https://tenant.sharepoint.com/sites/a/Paper.docx',
+    'http://tenant.sharepoint.com/:p:/g/abc', 'https://tenant.sharepoint.com.evil.test/:p:/g/abc', 'https://evilsharepoint.com/:p:/g/abc',
+    'https://user@tenant.sharepoint.com/:p:/g/abc', 'https://tenant.sharepoint.com:8443/:p:/g/abc', 'https://1drv.ms/p/s!abc', 'javascript:alert(1)', 'not a url', '', null, undefined])
+    assert.equal(powerPointLink(bad), null, String(bad));
+});
+
+test('documents: the preview frame loads only SharePoint pages', () => {
+  const { isPreviewLink } = docs();
+  assert.equal(isPreviewLink('https://tenant.sharepoint.com/_layouts/15/embed.aspx?access_token=synthetic'), true);
+  for (const bad of ['https://evil.test/embed.aspx', 'https://sharepoint.com.evil.test/', 'http://tenant.sharepoint.com/', 'javascript:alert(1)', '', null, undefined, {}])
+    assert.equal(isPreviewLink(bad), false, String(bad));
+});
+
+test('documents: an approved PowerPoint edit reloads the preview, but a proposal, failure or comment does not', () => {
+  const { isDocEdit } = docs();
+  assert.equal(isDocEdit('edit_pptx', true), true);
+  assert.equal(isDocEdit('edit_pptx', true, true), false);
+  assert.equal(isDocEdit('edit_pptx', false), false);
+  assert.equal(isDocEdit('add_pptx_comments', true), false);
 });
 
 test('documents: only a successful edit_google_doc reloads the Doc', () => {
