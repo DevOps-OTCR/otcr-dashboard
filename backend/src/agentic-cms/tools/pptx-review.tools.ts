@@ -18,6 +18,7 @@ const target = {
 };
 type Target = { deliverableId: string; submissionId: string };
 type Snapshot = { url: string; etag: string; hash: string; itemId: string; driveId: string; capturedAt: number };
+const reviewedSnapshot = z.strictObject({ eTag: z.string().min(1), textHash: z.string().min(1) });
 const hash = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
 
 /** Keeps a multi-line text box readable as one entry of the summary. */
@@ -145,16 +146,24 @@ export class PptxReviewTools {
   private getSlideImagesTool(): AgentTool {
     return {
       name: 'get_pptx_slide_images',
-      description: 'Render a previously read PowerPoint submission for visual review. Images follow the slide numbers listed in the result. If unavailable, continue with a text-only review.',
-      input: z.strictObject({ ...target, slide_indices: z.array(z.number().int().min(1)).max(20).optional() }),
+      description: 'Render a previously read PowerPoint submission for visual review. Pass the eTag and textHash returned by fetch_pptx_content as expectedSnapshot to bind images to that read. Images follow the slide numbers listed in the result. If unavailable, continue with a text-only review.',
+      input: z.strictObject({
+        ...target,
+        slide_indices: z.array(z.number().int().min(1)).max(20).optional(),
+        expectedSnapshot: reviewedSnapshot.optional(),
+      }),
       isAvailable: () => this.isConfigured(),
       label: () => 'Rendering PowerPoint slides',
-      run: (input: Target & { slide_indices?: number[] }, ctx) => this.safe(async () => {
+      run: (input: Target & { slide_indices?: number[]; expectedSnapshot?: z.infer<typeof reviewedSnapshot> }, ctx) => this.safe(async () => {
         const url = await this.source(input, ctx);
         if (!this.renderer.isVisionEnabled()) return { content: 'Slide rendering is unavailable. Continue with text-only review.', note: 'Vision unavailable' };
         const urlNow = await this.source(input, ctx);
         if (urlNow !== url) throw new ToolFailure('Deck changed', 'The deck changed during rendering. Read it again.');
         const snapshot = this.snapshots.get(this.key(input, ctx));
+        const expected = input.expectedSnapshot;
+        if (expected && (snapshot?.etag !== expected.eTag || snapshot.hash !== expected.textHash)) {
+          throw new ToolFailure('Deck changed', 'The reviewed deck snapshot changed before rendering. Read and review the deck again.');
+        }
         const ref = await this.graph.resolveLink(url, ctx.signal);
         if (!snapshot || snapshot.url !== url || snapshot.etag !== ref.eTag || snapshot.itemId !== ref.itemId || snapshot.driveId !== ref.driveId) {
           throw new ToolFailure('Read deck again', 'Read this submission with fetch_pptx_content before rendering its current slides.');
@@ -233,6 +242,7 @@ export class PptxReviewTools {
         if (currentUrl !== url) return fallback('stale', 'The CMS submission link changed. Read it again.');
         this.check(ctx);
         const upload = await this.graph.uploadPptx(ref, written.buffer, snapshot.etag, ctx.signal);
+        if (upload.status === 403) return fallback('no_write_access', 'Microsoft denied edit access for the review integration. No comments were posted.');
         if (upload.status === 412) return fallback('stale', 'The deck changed before upload. No comments were posted.');
         if (upload.status === 423) return fallback('locked', 'The deck is locked. Close it in Office before retrying.');
         if (upload.status !== 200 && upload.status !== 201) return fallback('error', 'Upload failed. Check the deck before retrying; the write may have succeeded.');

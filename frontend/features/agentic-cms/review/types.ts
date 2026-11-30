@@ -22,7 +22,7 @@ export type SubmissionFormat = 'slides' | 'document';
  * rejects direct-download links when reading the deck. Copy lookups fall back safely for
  * anything else (see powerPointResultCopy).
  */
-export type PowerPointOutcome = 'comments_live' | 'stale' | 'locked' | 'invalid_anchor' | 'unsupported_format' | 'already_posted' | 'error';
+export type PowerPointOutcome = 'comments_live' | 'stale' | 'locked' | 'invalid_anchor' | 'unsupported_format' | 'already_posted' | 'no_write_access' | 'error';
 /** Additional demo scenario for a successful upload with some findings unposted. */
 export type PowerPointDemoResult = PowerPointOutcome | 'partial';
 

@@ -551,7 +551,7 @@ const { POWERPOINT_RESULTS, powerPointResultCopy, DOC_FALLBACKS, docFallbackCopy
 
 test('copy: every #198 outcome and reason has guidance, and unknown values fail safe', () => {
   assert.deepEqual(plain(Object.keys(POWERPOINT_RESULTS).sort()),
-    ['already_posted', 'comments_live', 'error', 'invalid_anchor', 'locked', 'partial', 'stale', 'unsupported_format']);
+    ['already_posted', 'comments_live', 'error', 'invalid_anchor', 'locked', 'no_write_access', 'partial', 'stale', 'unsupported_format']);
   assert.deepEqual(plain(Object.keys(DOC_FALLBACKS).sort()),
     ['ambiguous', 'comment-failed', 'comment-uncertain', 'document-changed', 'no-comment-access', 'not-found']);
   assert.equal(Object.keys(GOOGLE_DOCS_RESULTS).length, 6);
@@ -559,6 +559,9 @@ test('copy: every #198 outcome and reason has guidance, and unknown values fail 
   assert.equal(POWERPOINT_RESULTS.error.inDeck, 'unknown');
   assert.equal(POWERPOINT_RESULTS.error.retry, 'check_first');
   assert.match(POWERPOINT_RESULTS.error.nextStep, /look for the comments first/);
+  assert.equal(POWERPOINT_RESULTS.no_write_access.inDeck, 'none');
+  assert.equal(POWERPOINT_RESULTS.no_write_access.retry, 'retry');
+  assert.match(POWERPOINT_RESULTS.no_write_access.nextStep, /edit access/);
   for (const outcome of ['already_posted', 'invalid_anchor', 'unsupported_format']) {
     assert.equal(POWERPOINT_RESULTS[outcome].retry, 'none', outcome);
   }

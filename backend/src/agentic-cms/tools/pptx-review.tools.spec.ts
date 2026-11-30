@@ -10,7 +10,8 @@ const deck = (over: Record<string, unknown> = {}) => ({
 
 describe('PowerPoint submission authorization and snapshot binding', () => {
   let tools: PptxReviewTools;
-  let graph: { resolveLink: jest.Mock; downloadPptx: jest.Mock; uploadPptx: jest.Mock; isConfigured: jest.Mock };
+  let graph: { resolveLink: jest.Mock; downloadPptx: jest.Mock; downloadAsPdf: jest.Mock; uploadPptx: jest.Mock; isConfigured: jest.Mock };
+  let renderer: { isVisionEnabled: jest.Mock; renderSlides: jest.Mock };
   let access: { assertDeliverableAccess: jest.Mock; assertContextWrite: jest.Mock };
   let prisma: { submission: { findFirst: jest.Mock } };
   let writer: { writeComments: jest.Mock };
@@ -20,7 +21,11 @@ describe('PowerPoint submission authorization and snapshot binding', () => {
   beforeEach(() => {
     graph = { resolveLink: jest.fn().mockResolvedValue({ itemId: 'item', driveId: 'drive', eTag: etag }),
       downloadPptx: jest.fn().mockResolvedValue(Buffer.from('reviewed content')),
+      downloadAsPdf: jest.fn().mockResolvedValue(Buffer.from('PDF')),
       uploadPptx: jest.fn().mockResolvedValue({ status: 200, newEtag: '"next,2"' }), isConfigured: jest.fn().mockReturnValue(true) };
+    renderer = { isVisionEnabled: jest.fn().mockReturnValue(false), renderSlides: jest.fn().mockResolvedValue({
+      available: true, slides: [{ slideIndex: 1, pngBase64: 'AAA', mimeType: 'image/png' }],
+    }) };
     access = { assertDeliverableAccess: jest.fn().mockResolvedValue({}), assertContextWrite: jest.fn().mockResolvedValue({}) };
     prisma = { submission: { findFirst: jest.fn().mockResolvedValue(deck())  } };
     writer = { writeComments: jest.fn().mockResolvedValue({ buffer: Buffer.from('modified'), legacy: false, commentCount: 1 }) };
@@ -29,7 +34,7 @@ describe('PowerPoint submission authorization and snapshot binding', () => {
     ctx = { user: { id: 'reviewer', email: 'reviewer@example.test', role: 'LC' }, projectId: 'selected-project', conversationId: 'conv1', signal: controller.signal, addSources: jest.fn() };
     tools = new PptxReviewTools(graph as never, { extractDeck: jest.fn().mockResolvedValue({ slideCount: 1,
       slides: [{ index: 1, sldId: '256', shapes: [], speakerNotes: '' }] }) } as never,
-    writer as never, { isVisionEnabled: () => false } as never, flags as never, prisma as never, access as never);
+    writer as never, renderer as never, flags as never, prisma as never, access as never);
   });
   const fetchDeck = () => tools.tools.find((tool) => tool.name === 'fetch_pptx_content')!.run(source, ctx);
   const post = (override = {}, context = ctx) => tools.tools.find((tool) => tool.name === 'add_pptx_comments')!.run({
@@ -71,6 +76,29 @@ describe('PowerPoint submission authorization and snapshot binding', () => {
     expect((await post()).content).toContain('stale');
     expect(writer.writeComments).not.toHaveBeenCalled();
     expect(graph.uploadPptx).not.toHaveBeenCalled();
+  });
+
+  it.each([etag, '"new-version"'])('rejects images when another read replaces the reviewed snapshot (%s)', async (newEtag) => {
+    renderer.isVisionEnabled.mockReturnValue(true);
+    const { eTag, textHash } = JSON.parse((await fetchDeck()).content);
+    const tool = tools.tools.find(({ name }) => name === 'get_pptx_slide_images')!;
+    const input = { ...source, expectedSnapshot: { eTag, textHash } };
+    expect((await tool.run(input, ctx)).images).toHaveLength(1);
+    graph.downloadAsPdf.mockClear();
+
+    graph.resolveLink.mockResolvedValue({ itemId: 'item', driveId: 'drive', eTag: newEtag });
+    graph.downloadPptx.mockResolvedValue(Buffer.from('new revision'));
+    await fetchDeck();
+
+    await expect(tool.run(input, ctx)).rejects.toMatchObject({ note: expect.stringContaining('changed') });
+    expect(graph.downloadAsPdf).not.toHaveBeenCalled();
+    expect((await tool.run(source, ctx)).images).toHaveLength(1);
+  });
+
+  it.each([[403, 'no_write_access'], [500, 'error']])('maps Graph upload HTTP %s to %s', async (status, outcome) => {
+    await fetchDeck();
+    graph.uploadPptx.mockResolvedValue({ status });
+    expect(JSON.parse((await post()).content)).toMatchObject({ outcome });
   });
 
   it('rechecks permissions immediately before uploading', async () => {

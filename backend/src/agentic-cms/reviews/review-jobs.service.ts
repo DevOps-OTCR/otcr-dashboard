@@ -31,7 +31,7 @@ export type SubmissionFormat = 'slides' | 'document';
 
 export type PowerPointOutcome =
   | 'comments_live' | 'stale' | 'locked' | 'invalid_anchor'
-  | 'unsupported_format' | 'already_posted' | 'error';
+  | 'unsupported_format' | 'already_posted' | 'no_write_access' | 'error';
 
 export type ReviewPosting = 'in_progress' | 'done';
 
@@ -303,8 +303,8 @@ function toCmsReader(user: StoredUser): CmsReader {
 }
 
 function canRepostPowerPoint(review: Review): boolean {
-  if (!review.powerPoint) return false;
-  return review.powerPoint.outcome === 'locked' || review.powerPoint.outcome === 'error';
+  const outcome = review.powerPoint?.outcome;
+  return outcome === 'locked' || outcome === 'error' || outcome === 'no_write_access';
 }
 
 /**
@@ -585,7 +585,7 @@ export class ReviewJobsService {
     for (const comment of poster) comment.placement = placement;
     review.powerPoint = { outcome, inspection, reviewedETag: etag, postingInProgress: false };
     // Recoverable outcomes must not leave the review as "done"; let Post be pressed again.
-    if (outcome === 'locked' || outcome === 'error') review.posting = undefined;
+    if (canRepostPowerPoint(review)) review.posting = undefined;
   }
 
   /** Waits until every queued job has finished. Only for tests. */
@@ -842,9 +842,9 @@ export class ReviewJobsService {
 
     let images: Array<{ base64: string; mimeType: string }> = [];
     let inspection: 'visual' | 'text_only' = 'text_only';
-    if (review.level === 'BASIC' && imageTool) {
+    if (review.level === 'BASIC' && imageTool && etag && revision) {
       try {
-        const rendered = await imageTool.run(target, ctx);
+        const rendered = await imageTool.run({ ...target, expectedSnapshot: { eTag: etag, textHash: revision } }, ctx);
         if (rendered.images?.length) {
           images = this.keepVisibleImages(rendered.images, withheld.withheldIndices, withheld.totalSlides);
           inspection = images.length ? 'visual' : 'text_only';

@@ -96,9 +96,8 @@ export function ReviewDetail({ row, now, actions, mocked }: { row: QueueRow; now
 
   // What the PM can do next with the current version. Hidden while viewing an earlier run.
   const failure = current?.failure && FAILURES[current.failure.kind];
-  const canRetryPost = current?.posting === 'done' && (current.powerPoint?.outcome === 'locked' || current.powerPoint?.outcome === 'error');
   const postableCount = current?.postableCount ?? current?.comments.length ?? 0;
-  const canPost = current?.status === 'COMPLETED' && current.posting !== 'in_progress' && (current.posting !== 'done' || canRetryPost) && postableCount > 0;
+  const canPost = current?.status === 'COMPLETED' && !current.posting && !current.powerPoint && postableCount > 0;
   const nextActions = !actions.permissionsReady || viewingEarlier || current?.powerPoint?.postingInProgress || current?.posting === 'in_progress' ? null : !actions.canRequest ? (
     !current && <p className="text-sm text-[var(--text-muted)]">Only this project’s PM, LCs and admins can request AI reviews.</p>
   ) : formLevel ? (

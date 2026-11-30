@@ -36,6 +36,13 @@ export const POWERPOINT_RESULTS: Record<PowerPointDemoResult, PowerPointResultCo
     inDeck: 'all',
     retry: 'none',
   },
+  no_write_access: {
+    label: 'PowerPoint edit access denied',
+    title: 'The review integration could not edit this deck.',
+    nextStep: 'Ask the deck owner to confirm the review integration has edit access before retrying, or apply the findings below by hand.',
+    inDeck: 'none',
+    retry: 'retry',
+  },
   error: {
     label: 'Upload not confirmed',
     title: 'We couldn’t confirm whether the comments were saved.',

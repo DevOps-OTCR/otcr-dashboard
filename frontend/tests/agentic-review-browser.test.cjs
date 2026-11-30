@@ -408,6 +408,7 @@ for (const [outcome, title, count] of [
   ['locked', 'The deck is locked for editing.', 6],
   ['invalid_anchor', 'A slide or shape these comments point to is no longer in the deck.', 6],
   ['unsupported_format', 'This deck has comments in an older or unsupported format.', 6],
+  ['no_write_access', 'The review integration could not edit this deck.', 6],
   ['error', 'We couldn’t confirm whether the comments were saved.', 6],
 ]) {
   test(`PowerPoint ${outcome} shows the correct action and keeps unposted findings`, async t => {
@@ -424,7 +425,8 @@ for (const [outcome, title, count] of [
     await summary.getByText('Simulated coverage: slide text and visual layout.').waitFor();
     // An unconfirmed upload may already be in the deck, so its retry asks the PM to check first.
     const retryName = outcome === 'error' ? 'Comments aren’t in the deck — retry posting' : 'Retry posting comments';
-    assert.equal(await summary.getByRole('button', { name: /retry posting/i }).count(), ['locked', 'error'].includes(outcome) ? 1 : 0);
+    const retryable = ['locked', 'no_write_access', 'error'].includes(outcome);
+    assert.equal(await summary.getByRole('button', { name: /retry posting/i }).count(), retryable ? 1 : 0);
     if (count) {
       assert.equal(await feedback(page).isVisible(), false);
       await summary.getByText(outcome === 'error' ? `Findings to check against the deck (${count})` : `Comments not added to PowerPoint (${count})`, { exact: true }).click();
@@ -437,11 +439,15 @@ for (const [outcome, title, count] of [
         await page.clock.fastForward(9_000);
         await page.getByRole('region', { name: 'Summary' }).getByText('6 comments added to PowerPoint.').waitFor();
         assert.equal(await page.getByRole('region', { name: 'Review history' }).getByRole('listitem').count(), 2);
-      } else if (['locked', 'error'].includes(outcome)) {
+      } else if (retryable) {
         if (outcome === 'error') {
           await summary.getByText('Posting wasn’t confirmed for 6 comments. The findings are available in CMS.').waitFor();
           await summary.getByText('Some or all of these may already be in the deck. Check before adding any by hand.').waitFor();
           assert.equal(await summary.getByText(/comments added to PowerPoint/).count(), 0, 'an unconfirmed upload is not reported as zero comments added');
+        }
+        if (outcome === 'no_write_access') {
+          await summary.getByText('0 comments added to PowerPoint. 6 available in CMS.').waitFor();
+          await summary.getByText(/confirm the review integration has edit access/).waitFor();
         }
         await summary.getByRole('button', { name: retryName, exact: true }).click();
         await summary.getByRole('button', { name: 'Posting comments…' }).waitFor();

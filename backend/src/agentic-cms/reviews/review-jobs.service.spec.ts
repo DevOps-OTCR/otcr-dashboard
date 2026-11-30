@@ -309,12 +309,34 @@ describe('ReviewJobsService', () => {
 
     const stored = await storedReview('p1', created.id);
     expect(stored.status).toBe('COMPLETED');
+    const imageTool = pptx.tools.find((t: any) => t.name === 'get_pptx_slide_images');
+    expect(imageTool.run).toHaveBeenCalledWith({
+      deliverableId: 'del-2', submissionId: 'sub-2', expectedSnapshot: { eTag: 'etag-1', textHash: 'sha256:deck' },
+    }, expect.anything());
+    expect(stored.deck?.inspection).toBe('visual');
     const commentTool = pptx.tools.find((t: any) => t.name === 'add_pptx_comments');
     expect(commentTool.run).not.toHaveBeenCalled();
     expect(stored.comments[0].placement).toBeUndefined();
   });
 
   describe('post()', () => {
+    it('retains findings and allows posting again after PowerPoint write access is restored', async () => {
+      await setup({ rows: [slidesRow], submissionRow: slidesRow, modelScript: [slidesReviewJson] });
+      const commentTool = pptx.tools.find((t: any) => t.name === 'add_pptx_comments');
+      commentTool.run.mockResolvedValueOnce({ content: JSON.stringify({ outcome: 'no_write_access' }) });
+      const created = await service.request(user(), 'p1', { submissionId: 'sub-2', level: 'BASIC' });
+      await service.whenIdle();
+
+      const denied = await service.post(user(), 'p1', created.id);
+      expect(denied.powerPoint?.outcome).toBe('no_write_access');
+      expect(denied.comments[0].placement).toBe('fallback');
+      expect(denied.posting).toBeUndefined();
+
+      const posted = await service.post(user(), 'p1', created.id);
+      expect(posted.powerPoint?.outcome).toBe('comments_live');
+      expect(posted.comments[0].placement).toBe('native');
+    });
+
     it('passes documentId in comment options and maps placement', async () => {
       await setup();
       const created = await service.request(user(), 'p1', { submissionId: 'sub-1', level: 'BASIC' });
