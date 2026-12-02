@@ -302,7 +302,13 @@ by a re-read. They use the review flow's permissions and approval card, and rech
 before each Google write. Limits: the bot must be **Editor**; it cannot create Docs (service accounts
 have no Drive storage), so a consultant copies the template and shares it; plain paragraphs only.
 See [agentic-cms-google-docs-editing.md](agentic-cms-google-docs-editing.md) and the
-[tool contracts](agentic-cms-mcp-contracts.md#edit_google_doc). Changes here need Isaiah's review.
+[service contracts](agentic-cms-mcp-contracts.md#edit_google_doc). Changes here need Isaiah's review.
+
+**Not on MCP (decided for #204, 2026-12-02).** `edit_google_doc` runs only in OTCR Bot, behind the
+approval card. `setup_google_doc_sections` is not offered as a tool anywhere; server code may call
+`GoogleDocEditService.setupSections` directly. MCP has no server-enforced approval step, so the
+server could not confirm that a user approved an edit. These tools return to MCP only once the CMS
+can require approval for MCP writes, with Isaiah's review. `comment_google_doc` (#198) is unchanged.
 
 ### PowerPoint editing
 

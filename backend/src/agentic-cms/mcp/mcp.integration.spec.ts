@@ -148,23 +148,35 @@ integration('MCP client -> Nest endpoint -> migrated PostgreSQL', () => {
     const client = await connect();
     const result = await client.listTools();
     expect(result.tools.map(tool => tool.name).sort()).toEqual([
-      'comment_google_doc', 'edit_google_doc', 'get_deliverable', 'get_project_context', 'get_workstream', 'list_deliverables', 'list_workstreams', 'read_google_doc', 'setup_google_doc_sections',
+      'comment_google_doc', 'get_deliverable', 'get_project_context', 'get_workstream', 'list_deliverables', 'list_workstreams', 'read_google_doc',
     ]);
     for (const tool of result.tools) {
       expect(tool.description).toBeTruthy();
       expect(tool.inputSchema).toBeDefined();
       expect(tool.outputSchema).toBeDefined();
-      // Only the Google Doc write tools write, and they write outside the CMS.
-      expect(tool.annotations).toMatchObject({ readOnlyHint: !['comment_google_doc', 'edit_google_doc', 'setup_google_doc_sections'].includes(tool.name), destructiveHint: false });
+      // Only comment_google_doc writes, and it writes outside the CMS.
+      expect(tool.annotations).toMatchObject({ readOnlyHint: tool.name !== 'comment_google_doc', destructiveHint: false });
       expect(tool.inputSchema.properties).toMatchObject({ projectId: { description: expect.stringContaining('selected project') } });
     }
     expect(result.tools.find(tool => tool.name === 'get_workstream').description).toContain('list_workstreams');
     expect(result.tools.find(tool => tool.name === 'get_deliverable').description).toContain('deliverableId');
   });
 
+  // Decision for #204: MCP has no CMS approval step, so Google Docs edits stay on OTCR Bot's approval card.
+  it('does not offer the Google Docs edit tools, and refuses calls to them', async () => {
+    const client = await connect();
+    const names = (await client.listTools()).tools.map(tool => tool.name);
+    expect(names).not.toContain('edit_google_doc');
+    expect(names).not.toContain('setup_google_doc_sections');
+    for (const name of ['edit_google_doc', 'setup_google_doc_sections']) {
+      const outcome = await client.callTool({ name, arguments: { projectId: 'project' } }).then(result => result, error => error);
+      expect(outcome instanceof Error || (outcome as { isError?: boolean }).isError).toBe(true);
+    }
+  });
+
   it('also accepts the legacy initialize handshake through stateless HTTP', async () => {
     const client = await connect('reader', false);
-    expect((await client.listTools()).tools).toHaveLength(9); // five CMS reads plus the four Google Doc tools
+    expect((await client.listTools()).tools).toHaveLength(7); // five CMS reads plus read_google_doc and comment_google_doc
     const output = schemas.getDeliverableOutput.parse(await call(client, 'get_deliverable', { projectId: 'project', deliverableId: 'd1' }));
     expect(output.deliverableId).toBe('d1');
   });

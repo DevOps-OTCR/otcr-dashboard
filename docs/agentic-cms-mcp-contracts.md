@@ -234,6 +234,13 @@ Errors use `isError` with the service's own messages: `DOC_LINK_UNSUPPORTED`,
 `DOC_NOT_CONFIGURED`, `DOC_NO_ACCESS` (names the bot's email and the sharing step) and
 `DOC_UNAVAILABLE`, plus `NOT_FOUND_OR_FORBIDDEN`. Google's own error text is never returned.
 
+### Google Docs editing (not on MCP)
+
+`setup_google_doc_sections` and `edit_google_doc` are **not registered on MCP**: MCP has no
+server-enforced approval step (see [agentic-cms.md](agentic-cms.md#google-docs-editing)).
+`edit_google_doc` is an OTCR Bot tool behind the approval card, and `setupSections` is a service
+method. The contracts below describe those, and the shape MCP would use if approval is added.
+
 ### `setup_google_doc_sections`
 
 Access: as `comment_google_doc`. Writes outside the CMS (`readOnlyHint: false`); needs the bot as

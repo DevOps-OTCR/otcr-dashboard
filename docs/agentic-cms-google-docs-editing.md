@@ -152,14 +152,16 @@ A manual edit cannot move text across tabs, which is why tabs, not headings, are
 - In OTCR Bot the model cannot write on its own: `edit_google_doc` shows an approval card (file,
   section, before and after text) and writes only when the user presses Post. The approval is bound
   to the submission and the Doc's `revisionId`; if someone edits the Doc after the card appears, the
-  run fails with "Submission changed" and the user reviews again. MCP clients see it as a write tool
-  (`readOnlyHint: false`) and confirm with their own user.
+  run fails with "Submission changed" and the user reviews again. Neither edit tool is on MCP, which
+  has no approval step that the server can enforce (decided for #204).
+- `setup_google_doc_sections` is not offered as a tool. Call `GoogleDocEditService.setupSections`
+  from your backend feature, after its own permission check and user confirmation.
 
 **Creating Docs automatically is not supported.** Tried on 2026-11-27: the Docs API create call
 returns `403 permission denied`; the Drive API create call (own Drive, a shared folder, `drive.file`
 and `drive` scopes) returns `403 storageQuotaExceeded`. Service accounts have no Drive storage.
 Current process: the consultant copies the template Doc, shares it with `<bot service account>` as
-Editor, and submits its link to the deliverable; then `setup_google_doc_sections` builds the three
+Editor, and submits its link to the deliverable; then `setupSections` (server code) builds the three
 sections. Later options, both needing sign-off: a Shared Drive or domain-wide delegation (Google
 Workspace only; whether OTCR has Workspace is open), or a dedicated OTCR Google account through OAuth
 (needs Isaiah's decision on where client files live; the token expires in 7 days unless the OAuth app
@@ -182,7 +184,8 @@ Run from `backend/` with `AGENTIC_CMS_ENABLED=true` and a Lumen key in `backend/
 
 1. Consultant copies the template, shares it with `<bot service account>` as Editor, submits the link
    to the deliverable (outside the CMS).
-2. `setup_google_doc_sections` creates Relevant Past Data, Framework and Findings; save the map.
+2. `GoogleDocEditService.setupSections` (called from server code) creates Relevant Past Data,
+   Framework and Findings; save the map.
 3. Ask OTCR Bot to add a sourced finding to Findings. It reads, proposes an `append`, the user presses
    Post. Check the Doc: a normal-text paragraph at the end of the Findings tab with its source.
 4. A consultant edits that paragraph in Google Docs (outside the CMS). The bot's old `revisionId` is
