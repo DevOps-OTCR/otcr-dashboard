@@ -31,10 +31,12 @@ import { PptxReviewTools } from './tools/pptx-review.tools';
 import { ToolRegistry } from './tools/tool-registry';
 import { WebSearchTool } from './tools/web-search.tool';
 import { WriteApprovals } from './tools/write-approvals';
+import { ReviewsController } from './reviews/reviews.controller';
+import { ReviewJobsService } from './reviews/review-jobs.service';
 
 @Module({
   imports: [FeatureFlagsModule, PrismaModule, ProjectsModule, PptxModule],
-  controllers: [AgenticCmsController, McpController, ChatController, PptxPreviewController],
+  controllers: [AgenticCmsController, McpController, ChatController, PptxPreviewController, ReviewsController],
   providers: [
     CmsReadAccessService,
     CmsReadService,
@@ -60,6 +62,7 @@ import { WriteApprovals } from './tools/write-approvals';
     GoogleDocEditService,
     GoogleDocsClient,
     GoogleDocReviewService,
+    ReviewJobsService,
   ],
 })
 export class AgenticCmsModule {}

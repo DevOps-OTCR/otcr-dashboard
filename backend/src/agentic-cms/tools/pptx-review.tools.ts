@@ -8,6 +8,7 @@ import { PptxReaderService } from '../pptx/pptx-reader.service';
 import { PptxRendererService } from '../pptx/pptx-renderer.service';
 import { deckHash, deckVersionOf, PptxSnapshot, PptxSubmissionService, PptxTarget as Target } from '../pptx/pptx-submission.service';
 import type { DeckContent, Finding } from '../pptx/pptx.types';
+import { slideIsWithheld } from '../pptx/pptx-withheld';
 import type { AgentTool, ApprovalTarget, ToolContext, ToolOutput } from './tool.types';
 import { ToolFailure } from './tool.types';
 
@@ -33,15 +34,21 @@ type CommentInput = Target & ReadVersion & { findings: Finding[] };
 const matchesRead = (input: ReadVersion, snapshot: PptxSnapshot) =>
   (input.deckVersion !== undefined ? input.deckVersion === deckVersionOf(snapshot) : input.etag === snapshot.etag);
 
+/** The read a review job reviewed. Server callers only: the model sends deckVersion instead. */
+type ReviewedSnapshot = { eTag: string; textHash: string };
+
 /** Keeps a multi-line text box readable as one entry of the summary. */
 const indent = (text: string) => text.replace(/\n/g, '\n    ');
 
 function formatDeckSummary(deck: DeckContent): string {
-  return deck.slides.map((slide) => [
-    `Slide ${slide.index} (sldId=${slide.sldId})`,
-    ...slide.shapes.filter((shape) => shape.text).map((shape) => `  [${shape.type}] shape ${shape.spId}: ${indent(shape.text)}`),
-    slide.speakerNotes ? `  Notes: ${indent(slide.speakerNotes)}` : '',
-  ].filter(Boolean).join('\n')).join('\n\n');
+  return deck.slides.map((slide) => {
+    if (slideIsWithheld(slide)) return `Slide ${slide.index} [HIDDEN]`;
+    return [
+      `Slide ${slide.index} (sldId=${slide.sldId})`,
+      ...slide.shapes.filter((shape) => shape.text).map((shape) => `  [${shape.type}] shape ${shape.spId}: ${indent(shape.text)}`),
+      slide.speakerNotes ? `  Notes: ${indent(slide.speakerNotes)}` : '',
+    ].filter(Boolean).join('\n');
+  }).join('\n\n');
 }
 
 /** Whole slides from startSlide, up to the size limit. Only a single oversized slide is ever cut. */
@@ -120,13 +127,15 @@ export class PptxReviewTools {
         const layouts = found?.slice(0, MAX_LAYOUTS) ?? [];
         const layoutsNote = !found ? LAYOUTS_UNREADABLE : found.length ? undefined : NO_LAYOUTS;
         this.submissions.check(ctx);
+        // From the whole deck, before paging, so Group 1's review jobs can withhold slides on any page.
+        const withheldSlides = deck.slides.filter(slideIsWithheld).map((slide) => slide.index);
         const page = readPage(deck, input.startSlide ?? 1);
         const snapshot = { url, etag: ref.eTag, hash: deckHash(buffer), itemId: ref.itemId, driveId: ref.driveId, capturedAt: Date.now() };
         this.submissions.remember(input, ctx, snapshot);
         return {
           content: JSON.stringify({ submissionId: input.submissionId, deckVersion: deckVersionOf(snapshot), eTag: ref.eTag, textHash: snapshot.hash,
             capturedAt: new Date(snapshot.capturedAt).toISOString(), slides: deck.slideCount,
-            layouts, layoutsNote, ...page }),
+            withheldSlides, layouts, layoutsNote, ...page }),
           note: `${deck.slideCount} slides`,
         };
       }),
@@ -136,14 +145,28 @@ export class PptxReviewTools {
   private getSlideImagesTool(): AgentTool {
     return {
       name: 'get_pptx_slide_images',
-      description: 'Render a previously read PowerPoint submission for visual review. Images follow the slide numbers listed in the result. If unavailable, continue with a text-only review.',
-      input: z.strictObject({ ...target, slide_indices: z.array(z.number().int().min(1)).max(20).optional() }),
+      description: 'Render a previously read PowerPoint submission for visual review. Pass the deckVersion from fetch_pptx_content to bind images to that read; copy it exactly (12 letters and numbers, not the eTag or textHash). Images follow the slide numbers listed in the result. If unavailable, continue with a text-only review.',
+      input: z.strictObject({
+        ...target,
+        slide_indices: z.array(z.number().int().min(1)).max(20).optional(),
+        deckVersion: z.string().trim().min(1).max(100).optional().describe('deckVersion from the fetch_pptx_content result: 12 letters and numbers. Not the eTag or textHash.'),
+      }),
       isAvailable: () => this.isConfigured(),
       label: () => 'Rendering PowerPoint slides',
-      run: (input: Target & { slide_indices?: number[] }, ctx) => this.submissions.safe(async () => {
+      run: (input: Target & { slide_indices?: number[]; deckVersion?: string; expectedSnapshot?: ReviewedSnapshot }, ctx) => this.submissions.safe(async () => {
         const url = await this.source(input, ctx, 'view');
         if (!this.renderer.isVisionEnabled()) return { content: 'Slide rendering is unavailable. Continue with text-only review.', note: 'Vision unavailable' };
+        const urlNow = await this.source(input, ctx, 'view');
+        if (urlNow !== url) throw new ToolFailure('Deck changed', 'The deck changed during rendering. Read it again.');
         const snapshot = this.submissions.snapshot(input, ctx);
+        // Review jobs pass the exact read they reviewed; the model passes its deckVersion.
+        const expected = input.expectedSnapshot;
+        if (expected && (snapshot?.etag !== expected.eTag || snapshot.hash !== expected.textHash)) {
+          throw new ToolFailure('Deck changed', 'The reviewed deck snapshot changed before rendering. Read and review the deck again.');
+        }
+        if (input.deckVersion !== undefined && snapshot && deckVersionOf(snapshot) !== input.deckVersion) {
+          throw new ToolFailure('Wrong deck version', 'deckVersion does not match the latest read. Copy deckVersion exactly from the latest fetch_pptx_content result. Do not use eTag or textHash.');
+        }
         const ref = await this.graph.resolveLink(url, ctx.signal);
         if (!snapshot || snapshot.url !== url || snapshot.etag !== ref.eTag || snapshot.itemId !== ref.itemId || snapshot.driveId !== ref.driveId) {
           throw new ToolFailure('Read deck again', 'Read this submission with fetch_pptx_content before rendering its current slides.');
@@ -235,6 +258,7 @@ export class PptxReviewTools {
     if (currentUrl !== url) return fallback('stale', 'The CMS submission link changed. Read it again.');
     this.submissions.check(ctx);
     const upload = await this.graph.uploadPptx(ref, written.buffer, snapshot.etag, ctx.signal);
+    if (upload.status === 403) return fallback('no_write_access', 'Microsoft denied edit access for the review integration. No comments were posted.');
     if (upload.status === 412) return fallback('stale', 'The deck changed before upload. No comments were posted.');
     if (upload.status === 423) return fallback('locked', 'The deck is locked. Close it in Office before retrying.');
     if (upload.status !== 200 && upload.status !== 201) return fallback('error', 'Upload failed. Check the deck before retrying; the write may have succeeded.');

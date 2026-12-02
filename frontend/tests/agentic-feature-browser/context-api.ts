@@ -46,8 +46,13 @@ const preview = async (body: any, signal?: AbortSignal) => {
   if (failure) throw { response: { data: failure } };
   return { data: { url: (window as any).previewUrl ?? `https://tenant.sharepoint.com/embed.aspx?access_token=synthetic-${body.submissionId}-${n}` } };
 };
+// Hold context reads so tests can inspect pending permission checks and release them.
+const reads = { pending: [] as Array<{ projectId: string; finish: (fail: boolean) => void }> };
+(window as any).contextReads = reads;
 export const api = {
   get: async (url: string, config?: { params?: Record<string, unknown> }) => {
+    // Used only by the gated-page harness, which mounts the real AgenticCmsFeature gate.
+    if (url === '/feature-flags') return { data: { agenticCms: !(window as any).flagOff } };
     if (url === '/deliverables') {
       const id = String(config?.params?.projectId);
       (window as any).deliverableCalls.push(id);
@@ -57,6 +62,10 @@ export const api = {
     const one = url.match(/^\/deliverables\/(d\d)$/)?.[1];
     if (one) return { data: Object.values(deliverables).flat().find((d) => d.id === one) };
     const id = projectId(url);
+    if ((window as any).holdReads) {
+      await new Promise<void>((resolve, reject) => reads.pending.push({ projectId: id,
+        finish: fail => fail ? reject(new Error('Synthetic context read failure')) : resolve() }));
+    }
     if ((window as any).failProjectTwo && id === 'p2') throw new Error('Synthetic project load failure');
     if ((window as any).delayProjectTwo && id === 'p2') await new Promise(resolve => setTimeout(resolve, 100));
     const data = readAll()[id];

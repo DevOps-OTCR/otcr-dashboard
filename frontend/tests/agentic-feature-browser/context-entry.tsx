@@ -10,6 +10,7 @@ if (params.has('failProjectTwo')) (window as any).failProjectTwo = true;
 if (params.has('failSaveOnce')) (window as any).failSaveOnce = true;
 if (params.has('slowDeliverables')) (window as any).slowDeliverables = true;
 if (params.has('failNoteOnce')) (window as any).failNoteOnce = true;
+if (params.has('holdReads')) (window as any).holdReads = true;
 if (params.has('holdWrites')) (window as any).holdWrites = true;
 const nav = () => { const target = document.createElement('nav'); target.innerHTML = '<span id="agentic-cms-nav"></span>'; document.body.prepend(target); };
 if (params.has('lateNav')) setTimeout(nav, 40); else nav();

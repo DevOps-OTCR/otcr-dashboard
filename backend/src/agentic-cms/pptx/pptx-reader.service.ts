@@ -170,12 +170,30 @@ function parseShapes(spTree: any): ShapeInfo[] {
     const name = String(cNvPr?.['@_name'] ?? '');
     const graphicType = frame.graphic?.graphicData?.['@_uri'] ?? '';
     const type = graphicType.includes('chart') ? 'chart' : graphicType.includes('table') ? 'table' : 'other';
-    shapes.push({ spId, name, type, hasCreationId: false, text: '' });
+    // Table cell text is surfaced in `text` so the withheld-marker check sees it (not just titles/body).
+    const text = type === 'table' ? getTableText(frame) : '';
+    shapes.push({ spId, name, type, hasCreationId: false, text });
   }
 
   const groups = Array.isArray(spTree.grpSp) ? spTree.grpSp : spTree.grpSp ? [spTree.grpSp] : [];
   for (const group of groups) shapes.push(...parseShapes(group));
   return shapes;
+}
+
+/** Collects cell text from an a:tbl (all tc[]→txBody→a:t[]). */
+function getTableText(frame: any): string {
+  const tbl = frame?.graphic?.graphicData?.tbl;
+  if (!tbl) return '';
+  const rows: any[] = Array.isArray(tbl.tr) ? tbl.tr : tbl.tr ? [tbl.tr] : [];
+  const lines: string[] = [];
+  for (const row of rows) {
+    const cells: any[] = Array.isArray(row.tc) ? row.tc : row.tc ? [row.tc] : [];
+    for (const cell of cells) {
+      const text = getText(cell.txBody).join('\n').trim();
+      if (text) lines.push(text);
+    }
+  }
+  return lines.join('\n');
 }
 
 @Injectable()
@@ -221,6 +239,10 @@ export class PptxReaderService {
       if (!slideXml) throw new Error('PPTX slide part is missing.');
       if (/<!DOCTYPE|<!ENTITY/i.test(slideXml)) throw new Error('PPTX XML entities are unsupported.');
 
+      // A slide is hidden when its root <p:sld> carries show="0"; other values mean visible.
+      const rootTag = slideXml.match(/<(?:[A-Za-z_][\w.-]*:)?sld\b[^>]*>/)?.[0] ?? '';
+      const hidden = /\bshow\s*=\s*(?:"(?:0|false)"|'(?:0|false)'|0\b|false\b)/i.test(rootTag);
+
       const slideDoc = parser.parse(slideXml);
       const sld = slideDoc?.sld ?? slideDoc?.wksp ?? slideDoc;
       const spTree = sld?.cSld?.spTree;
@@ -238,6 +260,7 @@ export class PptxReaderService {
         sldId,
         slideFile: normalizedTarget,
         creationId: slideCreationId,
+        hidden,
         title,
         bodyText,
         speakerNotes,
