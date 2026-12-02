@@ -4,8 +4,10 @@ import type { ApprovalTarget, ToolContext } from '../tools/tool.types';
 import { GraphError, MicrosoftGraphService } from './microsoft-graph.service';
 import { EditPptxInput, EditPptxOutput, PptxEditError } from './pptx-edit.contract';
 import { PptxEditorService } from './pptx-editor.service';
+import { PptxReaderService } from './pptx-reader.service';
 import { deckHash, deckVersionOf, PptxSubmissionService } from './pptx-submission.service';
 import type { DriveItemRef } from './pptx.types';
+import { slideIsWithheld } from './pptx-withheld';
 
 const REFUSALS = {
   'no-recent-read': ['READ_REQUIRED', 'There is no recent read of this deck: it was never read, was read over 30 minutes ago, was already edited, or the server restarted. Nothing was saved. Read it with fetch_pptx_content, then prepare the edit again.'],
@@ -29,6 +31,7 @@ export class PptxEditService {
     private readonly graph: MicrosoftGraphService,
     private readonly editor: PptxEditorService,
     private readonly submissions: PptxSubmissionService,
+    private readonly reader: PptxReaderService,
   ) {}
 
   /** Logs which check refused the edit, never an ID, link or deck text. */
@@ -131,6 +134,22 @@ export class PptxEditService {
     this.submissions.check(ctx);
     const hash = deckHash(buffer);
     if (hash !== snapshot.hash) throw this.refuse('content-changed');
+    await this.refuseWithheld(buffer, input);
     return { submission, ref, hash, built: await this.editor.apply(buffer, input) };
+  }
+
+  /**
+   * Group 1's rule: slides hidden in PowerPoint or marked [HIDDEN], [CONFIDENTIAL] or [PROPRIETARY]
+   * are never edited. Checked on the whole deck, before the edit is built, so a guessed `before`
+   * cannot confirm hidden text and the card never shows it. New slides reveal nothing, so they may
+   * follow any slide.
+   */
+  private async refuseWithheld(buffer: Buffer, input: EditPptxInput): Promise<void> {
+    if (input.op !== 'revise_slide') return;
+    const slide = (await this.reader.extractDeck(buffer)).slides.find((item) => item.sldId === input.slideId);
+    if (slide && slideIsWithheld(slide)) {
+      this.log.warn('Edit refused: slide-withheld');
+      throw new PptxEditError('SLIDE_WITHHELD', 'This slide is hidden or marked confidential, so OTCR Bot cannot read or edit it. Nothing was saved. Edit it in PowerPoint instead.');
+    }
   }
 }

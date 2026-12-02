@@ -260,18 +260,18 @@ review. New slides join the section of the slide they follow.
 
 ## Handoff
 
-**Group 1 — required before merging with `group1/review-integration`.** That branch hides slides that
-are hidden or marked `[HIDDEN]`, `[CONFIDENTIAL]` or `[PROPRIETARY]` from the bot. This branch does
-not have that rule. After merging, `PptxEditService` must use the same rule to refuse to revise those
-slides, and the card must not reveal them. Add tests for this. Both branches change
-`pptx-review.tools.ts` and `pptx-reader.service.ts`. Keep the rule in the new paged read too, and
-apply it to the whole deck, not just the returned page.
+**Group 1 — merged with `group1/review-integration` (#201).** Slides hidden in PowerPoint or marked
+`[HIDDEN]`, `[CONFIDENTIAL]` or `[PROPRIETARY]` are withheld from the bot by one shared rule,
+`pptx/pptx-withheld.ts`. `fetch_pptx_content` lists them in `withheldSlides`, using the whole deck,
+not just the returned page. `PptxEditService` refuses to revise them with `SLIDE_WITHHELD` before it
+builds the edit, so a guessed `before` cannot confirm hidden text and no card shows it. A new slide may
+still follow a withheld one.
 
-That branch's review jobs also call `add_pptx_comments` directly, using the `etag` from the read. The
-compiler and the mocked review-job tests would not notice if that stopped working. `run()` therefore
-still accepts the exact `etag`, the read still returns `eTag`, and the outcome names have not changed.
-**Keep all three when resolving conflicts**, or review jobs would always report `stale`. You can
-switch the jobs to `deckVersion` later, then remove this support.
+The review jobs call `add_pptx_comments.run()` directly with the `etag` they stored from the read, and
+`get_pptx_slide_images.run()` with `expectedSnapshot`. OTCR Bot sends `deckVersion` for both. The
+compiler and the mocked review-job tests would not notice if the direct path stopped working, so the
+read still returns `eTag` and `textHash`, `run()` still accepts them, and the outcome names have not
+changed. Keep this until the jobs switch to `deckVersion`.
 
 **Group 3.** A finding needs a full-sentence title, 1–6 short paragraphs, and a real source. Please
 recommend which slide format suits each kind of finding, to replace the placeholder format.

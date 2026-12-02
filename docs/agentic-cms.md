@@ -292,7 +292,7 @@ with their own user.
 - The PowerPoint reader returns text from text boxes, table cells and speaker notes. Chart text is
   not read; review it from the slide images or by hand. Slides hidden in PowerPoint or marked
   `[HIDDEN]`, `[CONFIDENTIAL]` or `[PROPRIETARY]` are withheld from the model, listed in
-  `withheldSlides`.
+  `withheldSlides`, and cannot be edited (`SLIDE_WITHHELD`).
 
 ### Google Docs editing
 

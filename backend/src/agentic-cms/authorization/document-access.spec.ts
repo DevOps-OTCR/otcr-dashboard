@@ -77,7 +77,7 @@ function setup(relation: Relation, sprint: Sprint = 'RELEASED') {
     { writeComments: jest.fn() } as never, { isVisionEnabled: () => false } as never,
     submissions, { listLayouts: async () => [] } as never,
   );
-  const pptxEdits = new PptxEditService(graph as never, {} as never, submissions);
+  const pptxEdits = new PptxEditService(graph as never, {} as never, submissions, {} as never);
   const previews = new PptxPreviewService(graph as never, submissions);
   return { settings, state, prisma, access, google, graph, review, edits, pptx, pptxEdits, previews };
 }

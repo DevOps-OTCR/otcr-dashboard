@@ -5,6 +5,7 @@ import { GraphError } from './microsoft-graph.service';
 import { EditPptxInput, editPptxInput } from './pptx-edit.contract';
 import { PptxEditService } from './pptx-edit.service';
 import { PptxEditorService } from './pptx-editor.service';
+import { PptxReaderService } from './pptx-reader.service';
 import { deckHash, deckVersionOf, PptxSubmissionService } from './pptx-submission.service';
 
 // The real editor, save service and submission service over a fake OneDrive file that, like the
@@ -14,8 +15,8 @@ const URL_1 = 'https://tenant.sharepoint.com/deck';
 const ids = { deliverableId: 'd1', submissionId: 's1' };
 const editor = new PptxEditorService();
 
-async function setup() {
-  const original = await templateDeck();
+async function setup(deck?: Buffer) {
+  const original = deck ?? await templateDeck();
   const file = { content: original, version: 1 };
   const etag = () => `"v${file.version}"`;
   const write = (content: Buffer) => { file.content = content; file.version++; };
@@ -42,7 +43,7 @@ async function setup() {
   const access = { assertDocumentAccess: jest.fn(async () => { log.push('access'); }) };
   const flags = { assertAgenticCmsEnabledFor: jest.fn(() => { log.push('flag'); }) };
   const submissions = new PptxSubmissionService(flags as never, prisma as never, access as never);
-  const service = new PptxEditService(graph as never, editor, submissions);
+  const service = new PptxEditService(graph as never, editor, submissions, new PptxReaderService());
   const ctx: ToolContext = {
     user: { id: 'lc', email: 'lc@example.test', role: 'LC' }, projectId: 'p1', conversationId: 'c1', signal: controller.signal, addSources: async () => [],
   };
@@ -62,6 +63,34 @@ const manualEdit = () => templateDeck({ replace: [{ path: 'ppt/slides/slide2.xml
 afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
 describe('PptxEditService.approvalTarget', () => {
+  describe('withheld slides (Group 1 rule)', () => {
+    const cover = (from: string, to: string) => templateDeck({ replace: [{ path: 'ppt/slides/slide1.xml', from, to }] });
+    it.each([
+      ['hidden in PowerPoint', () => cover('<p:sld xmlns', '<p:sld show="0" xmlns')],
+      ['marked in its text', () => cover('Workstream Title', 'Workstream Title [CONFIDENTIAL]')],
+    ])('refuses to edit a slide %s, before building the edit or showing a card', async (_name, deck) => {
+      const { service, graph, ctx, input, log } = await setup(await deck());
+      const apply = jest.spyOn(editor, 'apply');
+      const error = await service.approvalTarget(input(), ctx).catch((caught) => caught);
+      expect(error).toMatchObject({ code: 'SLIDE_WITHHELD' });
+      expect(error.message).not.toMatch(/Workstream|CONFIDENTIAL/);
+      expect(apply).not.toHaveBeenCalled();
+      expect(await codeOf(service.edit(input(), ctx))).toBe('SLIDE_WITHHELD');
+      expect(graph.uploadPptx).not.toHaveBeenCalled();
+      expect(log).not.toContain('upload');
+    });
+
+    it('still edits visible slides and adds slides when another slide is withheld', async () => {
+      const deck = await templateDeck({ replace: [{ path: 'ppt/slides/slide2.xml', from: '<p:sld xmlns', to: '<p:sld show="0" xmlns' }] });
+      const { service, ctx, input, file } = await setup(deck);
+      expect((await service.approvalTarget(input(), ctx)).section).toBe('Slide 1 › Title');
+      const [layout] = await editor.listLayouts(file.content);
+      const add = editPptxInput.parse({ ...input(), op: 'add_slide', slideId: undefined, changes: undefined,
+        afterSlideId: '300', layoutId: layout.layoutId, title: 'A finding', text: ['One point'], source: 'Survey' });
+      await expect(service.approvalTarget(add, ctx)).resolves.toMatchObject({ file: 'Deck.pptx' });
+    });
+  });
+
   it('names the file and the resolved slide, and uploads nothing', async () => {
     const { service, graph, ctx, input, original } = await setup();
     expect(await service.approvalTarget(input(), ctx)).toEqual({

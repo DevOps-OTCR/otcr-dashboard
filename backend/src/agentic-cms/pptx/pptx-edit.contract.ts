@@ -72,7 +72,7 @@ export interface SlideLayoutOption { layoutId: string; name: string; usedBySlide
 
 export const PPTX_EDIT_CODES = [
   'READ_REQUIRED', 'VERSION_MISMATCH', 'DECK_CHANGED', 'DECK_LOCKED', 'DECK_NO_EDIT_ACCESS', 'DECK_SAVE_FAILED',
-  'TARGET_NOT_FOUND', 'TEXT_NOT_FOUND', 'TEXT_AMBIGUOUS', 'FORMAT_UNSUPPORTED',
+  'TARGET_NOT_FOUND', 'TEXT_NOT_FOUND', 'TEXT_AMBIGUOUS', 'FORMAT_UNSUPPORTED', 'SLIDE_WITHHELD',
 ] as const;
 export type PptxEditCode = (typeof PPTX_EDIT_CODES)[number];
 
