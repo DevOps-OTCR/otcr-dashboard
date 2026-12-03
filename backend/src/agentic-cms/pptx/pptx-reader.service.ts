@@ -523,7 +523,16 @@ export class PptxReaderService {
 
         const chartDoc = parser.parse(chartXml);
         const summary = summarizeChart(chartDoc?.chartSpace);
-        if (summary) shape.text = summary;
+        const marker = /\[(HIDDEN|CONFIDENTIAL|PROPRIETARY)\]/i;
+        const markerMatch = chartXml.match(marker);
+        if (markerMatch) {
+          const tag = `[${markerMatch[1].toUpperCase()}]`;
+          shape.text = (summary || '').toLowerCase().includes(tag.toLowerCase())
+            ? summary
+            : `${tag}\n${summary || ''}`.trim();
+        } else if (summary) {
+          shape.text = summary;
+        }
       } catch {
         // Leave text '' for this chart; the rest of the deck still extracts.
         continue;
