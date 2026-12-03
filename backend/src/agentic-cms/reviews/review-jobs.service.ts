@@ -181,7 +181,7 @@ function classifyFormat(fileUrl: string, fileName: string): SubmissionFormat | n
     return null;
   }
   const host = url.hostname.toLowerCase();
-  if (host === 'docs.google.com' && url.pathname.includes('/document/d/')) return 'document';
+  if (host === 'docs.google.com' && /^\/document\/(?:u\/\d+\/)?d\/[^/]+/.test(url.pathname)) return 'document';
   const lowerName = fileName.toLowerCase();
   const lowerPath = url.pathname.toLowerCase();
   if (lowerName.endsWith('.pptx') || lowerPath.endsWith('.pptx')) return 'slides';

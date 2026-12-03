@@ -28,7 +28,7 @@ const CHART_XML = `<?xml version='1.0' encoding='UTF-8' standalone='yes'?>
 
 import * as JSZip from 'jszip';
 
-async function buildChartPptx(): Promise<Buffer> {
+async function buildChartPptx(chartXml: string = CHART_XML): Promise<Buffer> {
   const zip = new JSZip();
 
   zip.file(
@@ -104,7 +104,7 @@ async function buildChartPptx(): Promise<Buffer> {
 </Relationships>`,
   );
 
-  zip.file('ppt/charts/chart1.xml', CHART_XML);
+  zip.file('ppt/charts/chart1.xml', chartXml);
 
   return zip.generateAsync({ type: 'nodebuffer' });
 }
@@ -198,6 +198,15 @@ describe('slide / title withholding filters', () => {
     expect(slideIsWithheld(slide)).toBe(true);
   });
 
+  it('withholds a title type shape whose text is CONFIDENTIAL followed by Pricing notes on a new line', () => {
+    const slide = makeSlide({
+      title: 'CONFIDENTIAL\nPricing notes',
+      shapes: [makeShape(2, 'Title', 'title', 'CONFIDENTIAL\nPricing notes')],
+    });
+    expect(titleIsWithheld(slide)).toBe(true);
+    expect(slideIsWithheld(slide)).toBe(true);
+  });
+
   it('does NOT withhold a title that merely starts with Confidentiality', () => {
     const confidentialitySlide: SlideContent = makeSlide({
       title: 'Confidentiality agreement overview',
@@ -227,6 +236,52 @@ describe('PptxReaderService chart text extraction', () => {
     expect(text).toContain('Series NPV (10 yr, $M): 0.4, 2.9, 1.6');
     expect(text).toContain('Axis titles: none');
     expect(text).toContain('Chart: NPV by option');
+  });
+
+  async function chartText(chartXml: string): Promise<string> {
+    const buffer = await buildChartPptx(chartXml);
+    const service = new PptxReaderService();
+    const deck = await service.extractDeck(buffer);
+    const shapes = deck.slides[0].shapes as Array<{ text?: string }>;
+    const chart = shapes.find((s) => typeof s.text === 'string' && s.text.includes('Series'));
+    expect(chart).toBeDefined();
+    return chart!.text as string;
+  }
+
+  function chartWithSeries(opts: { name: string; valPts: string; catPts?: string }): string {
+    const cat = opts.catPts
+      ? `<c:cat><c:strRef><c:f>Sheet1!$A$2:$A$2</c:f><c:strCache>${opts.catPts}</c:strCache></c:strRef></c:cat>`
+      : '';
+    return `<?xml version='1.0' encoding='UTF-8' standalone='yes'?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>${opts.name}</c:v></c:tx>${cat}<c:val><c:numRef><c:f>Sheet1!$B$2:$B$2</c:f><c:numCache><c:formatCode>General</c:formatCode>${opts.valPts}</c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart></c:plotArea></c:chart></c:chartSpace>`;
+  }
+
+  it('summarizes a single-point series without throwing', async () => {
+    const xml = chartWithSeries({
+      name: 'Solo',
+      valPts: '<c:ptCount val="1"/><c:pt idx="0"><c:v>7</c:v></c:pt>',
+      catPts: '<c:ptCount val="1"/><c:pt idx="0"><c:v>Only</c:v></c:pt>',
+    });
+    const text = await chartText(xml);
+    expect(text).toContain('Series Solo: 7');
+  });
+
+  it('does not hang on an out-of-range pt idx and returns a string', async () => {
+    const xml = chartWithSeries({
+      name: 'Huge',
+      valPts: '<c:ptCount val="1"/><c:pt idx="999999999"><c:v>7</c:v></c:pt>',
+    });
+    const text = await chartText(xml);
+    expect(typeof text).toBe('string');
+  });
+
+  it('lists pt values in document order when idx is omitted', async () => {
+    const xml = chartWithSeries({
+      name: 'NoIdx',
+      valPts: '<c:ptCount val="3"/><c:pt><c:v>1</c:v></c:pt><c:pt><c:v>2</c:v></c:pt><c:pt><c:v>3</c:v></c:pt>',
+    });
+    const text = await chartText(xml);
+    expect(text).toContain('Series NoIdx: 1, 2, 3');
   });
 });
 

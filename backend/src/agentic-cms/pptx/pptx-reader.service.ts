@@ -232,6 +232,22 @@ function nodeText(node: any): string {
   return '';
 }
 
+/** Normalises cache pt nodes to {idx, v} entries: idx from @_idx when a finite 0..9999 integer, else array position; sorted and de-duplicated. */
+function indexedPoints(pt: any): { idx: number; pt: any }[] {
+  const raw = pt === undefined || pt === null ? [] : asArray(pt);
+  const seen = new Set<number>();
+  const out: { idx: number; pt: any }[] = [];
+  raw.forEach((point: any, position: number) => {
+    const parsed = Number(point?.['@_idx']);
+    const idx = Number.isInteger(parsed) && parsed >= 0 && parsed <= 9999 ? parsed : position;
+    if (seen.has(idx)) return;
+    seen.add(idx);
+    out.push({ idx, pt: point });
+  });
+  out.sort((a, b) => a.idx - b.idx);
+  return out;
+}
+
 /** Reads pt/v text out of a strCache or numCache node, ordered by idx. */
 function cacheValues(cache: any): string[] {
   if (!cache) return [];
@@ -242,23 +258,6 @@ function cacheValues(cache: any): string[] {
     if (s) out.push(s);
   }
   return out;
-}
-
-/**
- * Values of a series data node (cat, val, xVal, yVal, bubbleSize). Real files nest the cache under
- * a reference (strRef.strCache / numRef.numCache) or a literal (strLit / numLit), but some writers
- * put the cache directly on the node, so accept both shapes.
- */
-function seriesCache(node: any): string[] {
-  if (!node) return [];
-  return cacheValues(
-    node.strRef?.strCache ??
-    node.numRef?.numCache ??
-    node.strLit ??
-    node.numLit ??
-    node.strCache ??
-    node.numCache,
-  );
 }
 
 /** Value of ser.tx: from strRef.strCache pt v, or from tx.v (literal). */
@@ -326,33 +325,33 @@ function summarizeChart(chartSpace: any): string {
   const categoryByIndex = new Map<number, string>();
   if (seriesList.length) {
     const firstSer = seriesList[0].ser;
-    const catValues = seriesCache(firstSer?.cat);
-    if (catValues.length) {
-      for (const pt of orderPoints(firstSer?.cat?.strRef?.strCache?.pt ?? firstSer?.cat?.numRef?.numCache?.pt ?? firstSer?.cat?.strLit?.pt ?? firstSer?.cat?.numLit?.pt ?? firstSer?.cat?.strCache?.pt ?? firstSer?.cat?.numCache?.pt)) {
+    const firstChartType = seriesList[0].chartTypeName;
+    const catNode = firstChartType === 'scatterChart' ? (firstSer?.xVal ?? firstSer?.cat) : firstSer?.cat;
+    const catPoints = indexedPoints(catNode?.strRef?.strCache?.pt ?? catNode?.numRef?.numCache?.pt ?? catNode?.strLit?.pt ?? catNode?.numLit?.pt ?? catNode?.strCache?.pt ?? catNode?.numCache?.pt).slice(0, 200);
+    if (catPoints.length) {
+      for (const { idx, pt } of catPoints) {
         const s = nodeText(pt?.v);
-        if (s) categoryByIndex.set(Number(pt?.['@_idx']), s);
+        if (s) categoryByIndex.set(idx, s);
       }
-      if (!categoryByIndex.size) catValues.forEach((v, i) => categoryByIndex.set(i, v));
-      lines.push(`Categories: ${catValues.join(', ')}`);
+      const catIdxOrder = [...categoryByIndex.keys()].sort((a, b) => a - b);
+      lines.push(`Categories: ${catIdxOrder.map((idx) => categoryByIndex.get(idx)).join(', ')}`);
     }
   }
 
-  for (const { chartTypeName, ser } of seriesList) {
+  for (const { chartTypeName, ser } of seriesList.slice(0, 20)) {
     const name = seriesName(ser?.tx);
     // Scatter charts carry values under yVal; everything else uses val. Scatter categories come from xVal.
     const valueNode = chartTypeName === 'scatterChart' ? ser?.yVal : ser?.val;
-    const valuePoints = orderPoints(valueNode?.numRef?.numCache?.pt ?? valueNode?.strRef?.strCache?.pt ?? valueNode?.numLit?.pt ?? valueNode?.strLit?.pt ?? valueNode?.numCache?.pt ?? valueNode?.strCache?.pt);
+    const valuePoints = indexedPoints(valueNode?.numRef?.numCache?.pt ?? valueNode?.strRef?.strCache?.pt ?? valueNode?.numLit?.pt ?? valueNode?.strLit?.pt ?? valueNode?.numCache?.pt ?? valueNode?.strCache?.pt).slice(0, 200);
     const label = name ? `Series ${name}` : 'Series';
     if (!valuePoints.length) {
       lines.push(label);
       continue;
     }
-    const maxIdx = Math.max(...valuePoints.map((pt) => Number(pt?.['@_idx'])), categoryByIndex.size ? categoryByIndex.size - 1 : 0);
-    const ordered: string[] = [];
-    for (let i = 0; i <= maxIdx; i++) {
-      const point = valuePoints.find((pt) => Number(pt?.['@_idx']) === i);
-      ordered.push(point ? nodeText(point?.v) : '');
-    }
+    const idxOrder = [...new Set([...categoryByIndex.keys(), ...valuePoints.map((p) => p.idx)])].sort((a, b) => a - b).slice(0, 200);
+    const byIdx = new Map<number, any>();
+    for (const { idx, pt } of valuePoints) byIdx.set(idx, pt);
+    const ordered = idxOrder.map((idx) => (byIdx.has(idx) ? nodeText(byIdx.get(idx)?.v) : ''));
     lines.push(`${label}: ${ordered.join(', ')}`);
   }
 

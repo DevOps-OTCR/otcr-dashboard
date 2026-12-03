@@ -4,6 +4,15 @@ import { loadPptx } from './pptx-reader.service';
 import { XMLParser } from 'fast-xml-parser';
 import type { DeckContent, Finding } from './pptx.types';
 
+function readText(node: unknown): string {
+  if (typeof node === 'string') return node;
+  if (node && typeof node === 'object') {
+    const text = (node as Record<string, unknown>)['#text'];
+    if (typeof text === 'string') return text;
+  }
+  return '';
+}
+
 // cmLst/cm root and commentRel in slide extLst both use the 2018/8/main namespace.
 // Source: [MS-PPTX] CT_Comment target namespace.
 const NS_P188 = 'http://schemas.microsoft.com/office/powerpoint/2018/8/main';
@@ -360,7 +369,7 @@ export class PptxCommentWriterService {
       const stripSeverity = (text: string): string => text.replace(/^(?:\[(?:BLOCKING|MATERIAL|MINOR)\]\s*)+/i, '');
       const seen = new Set(entries.map((entry: any) => JSON.stringify([
         // deMkLst/spMk@id is the correct anchor; sldMkLst/spMk@spId matches comments from older builds.
-        stripSeverity(entry.txBody?.p?.r?.t ?? ''), String(entry.deMkLst?.spMk?.['@_id'] ?? entry.sldMkLst?.spMk?.['@_spId'] ?? ''),
+        stripSeverity(readText(entry.txBody?.p?.r?.t)), String(entry.deMkLst?.spMk?.['@_id'] ?? entry.sldMkLst?.spMk?.['@_spId'] ?? ''),
       ])));
       const fresh = comments.filter((comment) => {
         const key = JSON.stringify([stripSeverity(escapeXml(comment.text)), comment.shapeId ?? '']);
