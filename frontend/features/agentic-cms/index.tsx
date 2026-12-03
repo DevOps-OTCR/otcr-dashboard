@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { api, setAuthToken, projectsAPI } from '@/lib/api';
@@ -8,8 +8,14 @@ import { useAuth } from '@/components/AuthContext';
 import { getEffectiveRole } from '@/lib/permissions';
 import type { ResearchChatTarget } from './research-chat';
 import { OtcrBot } from './OtcrBot';
+import { DocumentsPanel } from './DocumentsPanel';
+import { NavLink } from './NavLink';
+import { ReviewPanel, useReviewClient } from './review/ReviewPanel';
 import { ResearchWorkspace } from './ResearchWorkspace';
 import { PastDataSourceViewer } from './PastDataSourceViewer';
+
+type Panel = 'context' | 'notes' | 'research' | 'documents' | 'review';
+const initialPanel = (): Panel => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'review' ? 'review' : 'context');
 
 export default function AgenticCms() {
   const pathname = usePathname();
@@ -36,7 +42,9 @@ export default function AgenticCms() {
   const [saving, setSaving] = useState(false);
   // Each load/selection invalidates pending reads and write-side UI updates.
   const requestId = useRef(0);
-  const [panel, setPanel] = useState<'context' | 'notes' | 'research'>('context');
+  const [panel, setPanel] = useState<Panel>(initialPanel);
+  const reviewClient = useReviewClient(projects[0]?.id, user?.name);
+  const [docDeliverable, setDocDeliverable] = useState<string | undefined>();
   const [researchOpened, setResearchOpened] = useState(false);
   const [researchDirty, setResearchDirty] = useState(false);
   const [researchTarget, setResearchTarget] = useState<ResearchChatTarget | null>(null);
@@ -45,6 +53,7 @@ export default function AgenticCms() {
   const load = async (id: string) => {
     const request = ++requestId.current;
     setProjectId(id);
+    setDocDeliverable(undefined);
     setOverview('');
     setScope('');
     setNotes([]);
@@ -162,30 +171,36 @@ export default function AgenticCms() {
     if (retryAction?.kind === 'delete') return removeNote(retryAction.id);
   };
 
-  const showEditor = pathname === '/agentic-cms' && mount && (sourceView || !(roleReady && projectsLoaded && projects.length === 0 && !error));
+  const onPage = (pathname ?? '').replace(/\/+$/, '') === '/agentic-cms';
+  const botDeliverable = useMemo(
+    () => panel === 'documents' && onPage && !sourceView && docDeliverable ? { projectId, id: docDeliverable } : undefined,
+    [panel, onPage, sourceView, docDeliverable, projectId],
+  );
+  const showEditor = onPage && mount && (sourceView || !(roleReady && projectsLoaded && projects.length === 0 && !error));
   const editor = showEditor ? createPortal(<main className="mx-auto max-w-5xl space-y-4 p-6">
     <h1 className="text-2xl font-semibold">Agentic CMS</h1>
     {sourceView && (roleReady ? <PastDataSourceViewer key={search.toString()} projectId={search.get('researchProject')!} deliverableId={search.get('researchDeliverable')!} kind={search.get('researchSourceKind')!} recordId={search.get('researchSourceRecord')!} /> : <p role="status">Loading source…</p>)}
     <div hidden={!!sourceView}>
-    {projects.length > 0 && <div role="tablist" aria-label="Agentic CMS tools" className="flex flex-wrap gap-4 border-b pb-2"><button role="tab" aria-selected={panel === 'context'} onClick={() => setPanel('context')}>Project Context</button><button role="tab" aria-selected={panel === 'notes'} onClick={() => setPanel('notes')}>Client Call Notes</button><button role="tab" aria-selected={panel === 'research'} onClick={() => { setResearchOpened(true); setPanel('research'); }}>Research</button></div>}
+    {projects.length > 0 && <div role="tablist" aria-label="Agentic CMS tools" className="flex flex-wrap gap-4 border-b pb-2"><button role="tab" aria-selected={panel === 'context'} onClick={() => setPanel('context')}>Project Context</button><button role="tab" aria-selected={panel === 'notes'} onClick={() => setPanel('notes')}>Client Call Notes</button><button role="tab" aria-selected={panel === 'research'} onClick={() => { setResearchOpened(true); setPanel('research'); }}>Research</button><button role="tab" aria-selected={panel === 'documents'} onClick={() => setPanel('documents')}>Documents</button><button role="tab" aria-selected={panel === 'review'} onClick={() => setPanel('review')}>AI Review</button></div>}
     {projects.length > 0 && <select aria-label="Project" value={projectId} onChange={e => {
       if (researchDirty && !window.confirm('Discard your unsaved research changes before switching projects?')) return;
       setResearchDirty(false); void load(e.target.value);
     }} className="my-2 w-full rounded border p-2">{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
     {researchOpened && projectId && <div hidden={panel !== 'research'}><ResearchWorkspace key={projectId} projectId={projectId} projectName={projects.find(project => project.id === projectId)?.name} onDirtyChange={setResearchDirty} onChatTargetChange={setResearchTarget} /></div>}
     <div hidden={panel === 'research'}>
-    {error && <p role="alert" className="text-sm">{error}</p>}
+    {error && panel !== 'review' && <p role="alert" className="text-sm">{error}</p>}
     {actionError && !error && <div role="alert" className="flex items-center gap-3 text-sm"><span>{actionError}</span>{retryAction && <button disabled={saving} className="rounded border px-3 py-1" onClick={() => void retry()}>Retry</button>}</div>}
     {message && <p role="status" className="text-sm">{message}</p>}
-    {loading ? <p role="status">Loading project context...</p> : error ? (projects.length > 0 && <button className="rounded border px-3 py-2" onClick={() => void load(projectId)}>Retry</button>) : panel === 'context' && projects.length > 0 ? <section><h2>Project overview and SOW / scope</h2>{canManage ? <><label className="block text-sm">Overview<textarea aria-label="Overview" value={overview} onChange={e => setOverview(e.target.value)} className="my-1 w-full rounded border p-2" /></label><label className="block text-sm">SOW / Scope<textarea aria-label="SOW / Scope" value={scope} onChange={e => setScope(e.target.value)} className="my-1 w-full rounded border p-2" /></label><button disabled={saving} onClick={() => void save()} className="rounded bg-blue-600 px-3 py-2 text-white">{saving ? 'Saving...' : 'Save context'}</button></> : <div className="space-y-3"><div><h3>Overview</h3><p className="whitespace-pre-wrap">{overview}</p></div><div><h3>SOW / Scope</h3><p className="whitespace-pre-wrap">{scope}</p></div></div>}</section> : panel === 'notes' && projects.length > 0 ? <section><h2>Client call notes</h2>{canManage && <><input aria-label="Note title" value={title} onChange={e => setTitle(e.target.value)} placeholder="Title" className="my-1 w-full rounded border p-2" /><textarea aria-label="Note text" value={content} onChange={e => setContent(e.target.value)} placeholder="Paste note text" className="my-1 w-full rounded border p-2" /><button disabled={saving} onClick={() => void addNote()} className="rounded border px-3 py-2">Add note</button></>}{notes.map(n => <article key={n.id} className="my-2 border-t pt-2"><strong>{n.title}</strong><p className="whitespace-pre-wrap">{n.content}</p><small>{new Date(n.createdAt).toLocaleString()}</small>{canManage && <button aria-label={`Delete ${n.title}`} onClick={() => void removeNote(n.id)} className="ml-3 underline">Delete</button>}</article>)}</section> : null}
+    {panel === 'review' && projects.length > 0 ? <ReviewPanel client={reviewClient} projectId={projectId} projectName={projects.find(p => p.id === projectId)?.name} accessState={loading ? 'loading' : error ? 'error' : 'ready'} onRetryAccess={() => void load(projectId)} canRequest={!loading && !error && canManage} projectContextMissing={!loading && !error && !overview.trim() && !scope.trim()} onOpenProjectContext={() => setPanel('context')} /> : loading ? <p role="status">Loading project context...</p> : error ? (projects.length > 0 && <button className="rounded border px-3 py-2" onClick={() => void load(projectId)}>Retry</button>) : panel === 'context' && projects.length > 0 ? <section><h2>Project overview and SOW / scope</h2>{canManage ? <><label className="block text-sm">Overview<textarea aria-label="Overview" value={overview} onChange={e => setOverview(e.target.value)} className="my-1 w-full rounded border p-2" /></label><label className="block text-sm">SOW / Scope<textarea aria-label="SOW / Scope" value={scope} onChange={e => setScope(e.target.value)} className="my-1 w-full rounded border p-2" /></label><button disabled={saving} onClick={() => void save()} className="rounded bg-blue-600 px-3 py-2 text-white">{saving ? 'Saving...' : 'Save context'}</button></> : <div className="space-y-3"><div><h3>Overview</h3><p className="whitespace-pre-wrap">{overview}</p></div><div><h3>SOW / Scope</h3><p className="whitespace-pre-wrap">{scope}</p></div></div>}</section> : panel === 'notes' && projects.length > 0 ? <section><h2>Client call notes</h2>{canManage && <><input aria-label="Note title" value={title} onChange={e => setTitle(e.target.value)} placeholder="Title" className="my-1 w-full rounded border p-2" /><textarea aria-label="Note text" value={content} onChange={e => setContent(e.target.value)} placeholder="Paste note text" className="my-1 w-full rounded border p-2" /><button disabled={saving} onClick={() => void addNote()} className="rounded border px-3 py-2">Add note</button></>}{notes.map(n => <article key={n.id} className="my-2 border-t pt-2"><strong>{n.title}</strong><p className="whitespace-pre-wrap">{n.content}</p><small>{new Date(n.createdAt).toLocaleString()}</small>{canManage && <button aria-label={`Delete ${n.title}`} onClick={() => void removeNote(n.id)} className="ml-3 underline">Delete</button>}</article>)}</section> : panel === 'documents' && projects.length > 0 ? <DocumentsPanel key={projectId} projectId={projectId} onDeliverable={setDocDeliverable} /> : null}
     </div>
     </div>
   </main>, mount) : null;
 
-  const activeResearch = pathname === '/agentic-cms' && panel === 'research' && !sourceView && researchTarget?.projectId === projectId ? researchTarget : undefined;
+  const activeResearch = onPage && panel === 'research' && !sourceView && researchTarget?.projectId === projectId ? researchTarget : undefined;
   return (
     <>
-      <OtcrBot key={activeResearch ? `${activeResearch.projectId}/${activeResearch.deliverableId}` : 'general'} researchTarget={activeResearch} initialOpen={botOpen} onOpenChange={setBotOpen} />
+      <NavLink />
+      <OtcrBot key={activeResearch ? `research/${activeResearch.projectId}/${activeResearch.deliverableId}` : botDeliverable ? `documents/${botDeliverable.projectId}/${botDeliverable.id}` : 'general'} researchTarget={activeResearch} deliverable={botDeliverable} initialOpen={botOpen} onOpenChange={setBotOpen} />
       {editor}
     </>
   );

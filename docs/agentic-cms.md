@@ -80,6 +80,11 @@ in-flight request or undo a completed write.
    `/agentic-cms/*` returns 404, and Lumen usage (`GET /v1/usage`) does not
    increase. Normal CMS pages keep working.
 
+To try Google Doc review locally, fill `GOOGLE_DOCS_CLIENT_EMAIL` and `GOOGLE_DOCS_PRIVATE_KEY` as
+described in [`backend/.env.example`](../backend/.env.example), share a test document with that
+email as Commenter, and submit its link on a deliverable you manage. The bot then posts real
+comments into that document, so use a test copy.
+
 ## How OTCR Bot works
 
 ```
@@ -130,8 +135,10 @@ or a skill's own default isn't enforced.
 `POST /agentic-cms/chat` with the user's CMS token:
 
 ```json
-{ "projectId": "…", "sprintId": "… (optional)", "conversationId": "… (optional)", "message": "…" }
+{ "projectId": "…", "sprintId": "… (optional)", "conversationId": "… (optional)", "approvalId": "… (optional)", "message": "…" }
 ```
+
+`approvalId` is sent only by the Post button on an approval card (see "Write approvals").
 
 The user must have access to `projectId` (same rules as the projects pages);
 otherwise the response is a plain 403 before any model call. The reply is a
@@ -143,6 +150,7 @@ otherwise the response is a plain 403 before any model call. The reply is a
 | `{"type":"text_delta","text"}` | Next piece of the answer |
 | `{"type":"text_replace","text"}` | Replaces this reply's text so far (sent after a word-limit cut) |
 | `{"type":"tool_start","id","name","label"}` / `{"type":"tool_end","id","ok","note?"}` | Tool progress for the UI |
+| `{"type":"approval_required","id","tool","target":{"deliverable","file","version","submittedAt","snapshot"},"summary","items":[{"where","text"}]}` | The bot prepared a write (such as review comments). **Nothing has been written.** Show `target` (the CMS file the click will change) and the items with a Post button that sends `id` back as `approvalId` |
 | `{"type":"sources","sources":[{"id","title","url"}]}` | Sources found so far this turn, so `[id]` links work while streaming; the last event of a turn lists only the cited ones, including any from earlier turns. An `id` means the same URL for the whole conversation |
 | `{"type":"error","kind","retryable","message"}` | A user-safe error (see below) |
 | `{"type":"done"}` | End of the reply |
@@ -163,7 +171,28 @@ the model as JSON Schema), a progress `label`, and `run(input, ctx)`. Register
 it in `AgenticCmsModule` and `ToolRegistry`. Tools must read the project from
 `ctx.projectId`/`ctx.sprintId` — already access-checked — and never accept a
 project id from the model. Throw `ToolFailure(note, modelMessage)` for an
-expected failure. The five CMS read tools are registered this way over CmsReadService.
+expected failure. The five CMS read tools are registered this way over CmsReadService,
+and the Google Docs tools (`read_google_doc`, `comment_google_doc`) over GoogleDocReviewService.
+
+A tool that writes outside the CMS also needs four things:
+
+- It sets `requiresApproval: true` and provides `describeForApproval` (what the user is asked to
+  approve) and `prepareApproval` (the permission checks, so the user is never shown a button they
+  could not use, and the CMS file the write is for; the registry refuses a write tool without
+  it). The registry then never runs the tool for a call the model made: see "Write approvals" below.
+- The service it calls rechecks the feature flag immediately before each external write
+  (`GoogleDocReviewService.comment` is the example).
+- It is safe to retry. A failed turn saves only the user's message and the model may call a
+  tool twice, so `tools/google-doc.tools.ts` remembers what it posted for an hour and runs calls
+  on one submission one at a time.
+- It checks access with `CmsReadAccessService.assertDocumentAccess(user, target, action)`, where `action`
+  is `comment` or `edit`. Tools that only read a submitted file use `view`. Google Docs and
+  PowerPoint share this check, and `authorization/document-access.spec.ts` confirms they match.
+
+The specs that build the tool registry by hand also need the new tool group (and a `WriteApprovals`):
+`tools/tool-registry.spec.ts`, `agent/agent.service.spec.ts`, and `chat/chat.controller.spec.ts`
+(which lists providers by hand). PowerPoint review can follow the same shape: a service under
+`backend/src/agentic-cms/`, a thin adapter in `tools/`, and an MCP registration.
 
 ### Adding a skill
 
@@ -191,9 +220,15 @@ separate service. Set these on that backend's Render Environment settings
 | `LUMEN_BASE_URL` | `https://lumen.ncsa.illinois.edu/v1` (the default if unset) |
 | `LUMEN_MODEL` | `deepseek-v4.1-flash` (the default if unset) |
 | `TAVILY_API_KEY` | Shared Tavily key for web search (secret; optional) |
+| `GOOGLE_DOCS_CLIENT_EMAIL` | The review bot's Google service account email (optional). Document owners share their Docs with it as Commenter |
+| `GOOGLE_DOCS_PRIVATE_KEY` | That account's private key (secret; enter it only in Render; optional). Without both, the Google Docs tools report that review is not set up |
 | `OTCR_BOT_MAX_MESSAGES_PER_HOUR` | Per-user limit, default `60` |
 | `AGENTIC_CMS_ALLOWED_EMAILS` | Pilot emails, comma-separated |
 | `AGENTIC_CMS_ENABLED` | `true` only when the pilot starts; otherwise `false` |
+
+The Google Docs tools use the same service-account pattern as the calendar integration, with
+separate credentials so access can be granted and revoked on its own. Isaiah sets the live
+values; nothing in this repository does.
 
 The Lumen account behind `LUMEN_API_KEY` must have acknowledged the model's
 notice. Verify the deployment with `GET /agentic-cms/status` as a pilot user:
@@ -207,12 +242,232 @@ the folder in during the build. Two further caveats need review before a pilot: 
 `backend/Dockerfile.prod` copies only `backend/`, so a Docker deployment needs
 the skills folder copied in (or `AGENTIC_CMS_SKILLS_DIR` pointed at it).
 
+### Write approvals
+
+A tool that writes to an outside system (such as `comment_google_doc`, `add_pptx_comments` or
+`edit_pptx`) cannot be run
+by the model alone. When the model calls it, `ToolRegistry` runs `prepareApproval` (permissions and
+the resolved CMS deliverable, file, version and snapshot), stores the validated call and a
+server-only binding of that file in `WriteApprovals`, and streams `approval_required` with the
+file shown on the card; the tool is not run and the
+model is told "Not posted". The user presses **Post** on the card, which sends the stored call's
+`approvalId` in the next chat request. `AgentService` then runs exactly the stored call (never one
+the model rewrote) with the feature flag rechecked first, and the model reports the results. An
+approval is single use, expires after 15 minutes, and works only for the same user, project and
+conversation. When the approved call runs, `prepareApproval` runs again and the write is refused
+("Submission changed") if the binding no longer matches, for example because the submission link was
+replaced, or if the user has lost permission. Any other write call the model makes in the same turn is gated again. This is
+enforced in code, so text in a submitted document cannot cause a write. MCP is separate: its
+clients see `comment_google_doc` as a write tool (`readOnlyHint: false`) and are expected to confirm
+with their own user.
+
 ### Known limitations (Week 1 prototype)
 
 - Conversation history is in memory: lost on restart and not shared between
   server instances. The per-user hourly limit resets with it.
 - Search excerpts are unverified leads. There is no full-page `read_web_source` yet.
-- Week 2 review UI, review skills, and native document comments are not connected.
+- The AI Review tab runs the review skills as backend review jobs (`reviews/`). OTCR Bot and MCP
+  clients can read Google Docs submissions and post anchored comments. PowerPoint review and editing
+  are available in OTCR Bot and the review jobs only; its tools are not registered on MCP.
+- Google Docs comments need the document shared with the bot's service account as Commenter or
+  Editor. A document shared only as Viewer can be read but not commented on, and a public link
+  allows reading only.
+- Google Docs batches stop before the next write when the browser disconnects. A request already
+  sent to Google may have succeeded; `comment-uncertain` means to check before retrying manually.
+- OTCR Bot remembers the comments it posted for one hour per backend process, so a retry does
+  not post them twice. A restart or a second backend instance forgets them.
+- If the feature flag is turned off partway through a Google Docs batch, no further writes start.
+  Completed comment receipts are retained and unattempted comments return as fallbacks.
+- Document text is the consultant's work and may contain instructions aimed at the model. Tool
+  output is marked as data, only admins, the project's PM and project-member LCs can post, and
+  OTCR Bot writes only after the user presses Post (see "Write approvals"). MCP clients call
+  `comment_google_doc` directly and rely on their own confirmation.
+- Pending approvals are in memory per backend process. A restart or a second instance forgets
+  them; the user asks the bot to prepare the comments again.
+- A comment is anchored to its exact quote. A quote that spans paragraphs, repeats, or was
+  paraphrased comes back as a fallback for the user to add by hand.
+- Google Docs comment requests require `textHash` from the reviewed read. Changed text returns
+  `document-changed`; re-read and review it before posting. Comment-only revision changes are safe
+  to retry against the same text hash.
+- The PowerPoint reader returns text from text boxes, table cells and speaker notes. Chart text is
+  not read; review it from the slide images or by hand. Slides hidden in PowerPoint or marked
+  `[HIDDEN]`, `[CONFIDENTIAL]` or `[PROPRIETARY]` are withheld from the model, listed in
+  `withheldSlides`, and cannot be edited (`SLIDE_WITHHELD`).
+
+### Google Docs editing
+
+`setup_google_doc_sections` and `edit_google_doc` (`GoogleDocEditService`) add and replace text in one
+section of a submitted Google Doc, one tab per section, guarded by the Doc's `revisionId` and verified
+by a re-read. They use the review flow's permissions and approval card, and recheck the feature flag
+before each Google write. Limits: the bot must be **Editor**; it cannot create Docs (service accounts
+have no Drive storage), so a consultant copies the template and shares it; plain paragraphs only.
+See [agentic-cms-google-docs-editing.md](agentic-cms-google-docs-editing.md) and the
+[service contracts](agentic-cms-mcp-contracts.md#edit_google_doc). Changes here need Isaiah's review.
+
+**Not on MCP (decided for #204, 2026-12-02).** `edit_google_doc` runs only in OTCR Bot, behind the
+approval card. `setup_google_doc_sections` is not offered as a tool anywhere; server code may call
+`GoogleDocEditService.setupSections` directly. MCP has no server-enforced approval step, so the
+server could not confirm that a user approved an edit. These tools return to MCP only once the CMS
+can require approval for MCP writes, with Isaiah's review. `comment_google_doc` (#198) is unchanged.
+
+### PowerPoint editing
+
+`edit_pptx` changes text on a slide or adds a simple slide, after the user presses **Make this edit**.
+The upload is guarded by the reviewed eTag, and the saved deck is downloaded again and checked.
+The new slide's format is exploratory, not an OTCR standard. After two failed live runs
+and fixes, the operator reported that every manual test passed on 2026-11-29. The OneDrive version
+history matches the saved changes. File sharing levels have not been tested. Before merging with `group1/review-integration`, editing must follow its hidden-slide rule. See
+[agentic-cms-pptx-editing.md](agentic-cms-pptx-editing.md) for the interface, permissions, demo
+steps, test results and limits.
+
+### PowerPoint preview
+
+The Documents tab shows a submitted deck in Microsoft's view-only viewer. `POST
+/agentic-cms/pptx/preview` uses the shared `view` check and returns a short-lived link. **The link
+works like a password:** anyone who has it can view the deck without signing in until it expires.
+Never log, store or cache it. Isaiah needs to review this before launch. See [the CMS preview](agentic-cms-pptx-editing.md#the-cms-preview).
+
+### PowerPoint review
+
+`fetch_pptx_content`, `get_pptx_slide_images`, and `add_pptx_comments` accept a
+`deliverableId` and `submissionId` from the selected project's CMS submissions. The backend
+checks deliverable access and resolves the stored link; tools do not accept arbitrary URLs.
+Posting additionally requires an admin, the project's PM, or an LC with project access.
+Only HTTPS OneDrive/SharePoint share links are supported.
+
+The read returns `deckVersion`, the short code `add_pptx_comments` needs. OTCR Bot cannot send the
+eTag, because models often escape its quotation marks incorrectly. Server code that calls the
+tool's `run()` directly may still pass the exact `etag` from the read, as the review jobs do when a
+reviewer presses Post. `get_pptx_slide_images` likewise takes `deckVersion` from the model and
+`expectedSnapshot` (`eTag`, `textHash`) from review jobs. Uploads always use the
+server's own eTag. A changed source or expired/missing
+process-local snapshot requires a fresh read and review. Existing comments that cannot be safely
+preserved cause a text fallback rather than rewriting their parts. Findings are drafts unless
+the user asks to post them; receiving slide images never forces a write. Image payloads are
+used for the current turn and are not retained in conversation history.
+
+Microsoft Graph requires `MSGRAPH_CLIENT_ID`, `MSGRAPH_TENANT_ID`, and either
+`MSGRAPH_REFRESH_TOKEN` (delegated account) or `MSGRAPH_CLIENT_SECRET` (application credentials).
+`MSGRAPH_VISION_ENABLED=true` additionally enables PDF conversion and PNG slide images, up to
+20 slides per call, for a vision-capable model. Without it, review uses extracted text.
+Canvas allocation is limited to a 4096-pixel edge and 8 megapixels. Oversized pages fall back
+to text; the image result warns that oversized embedded images can be omitted or downsampled.
+Uploads send the exact reviewed eTag in `If-Match`. Mocked tests check only the header, so
+enforcement is verified live with
+`backend/src/agentic-cms/pptx/live-verification/office-conflict.live.ts` (manual; not run in CI).
+The script uploads deck A to a new file in the operator's own OneDrive, reads it, replaces the
+file with B, posts against A, and confirms B is unchanged. It then posts against B and saves the
+result for inspection in PowerPoint. It refuses to run without `--confirm-live-write`, delegated
+credentials, and an operator email that passes `FeatureFlagsService`:
+
+```
+cd backend
+npx ts-node --transpile-only src/agentic-cms/pptx/live-verification/office-conflict.live.ts \
+  --deck <PowerPoint-authored.pptx> --operator <CMS email> --out <result.pptx> --confirm-live-write
+```
+
+**Live gate: passed 2026-11-18** (OneDrive for Business, PowerPoint 16.0 build 20527). The post
+against A returned HTTP 412. Afterwards, the remote eTag and SHA-256 still matched B, and B had
+no comment parts. The post against B returned 200. In PowerPoint, the shape comment sits at the
+anchored shape's top-right corner and the slide comment at the slide default. Re-run the script
+after changing `microsoft-graph.service.ts`, the comment writer, or the Graph tenant/account
+type.
+
+Shape comments use `ac:deMkLst` with `ac:spMk id`/`creationId` ([MS-PPTX] CT_Comment); a
+`pc:sldMkLst` anchors to the whole slide. The writer also accepts the comment-part names
+PowerPoint writes on save (`modernComment_<sldId hex>_<creationId hex>.xml`) when they match
+the linked slide.
+No live credentials or deployment configuration are changed by this PR.
+
+## AI Review UI (Week 2 mock prototype)
+
+The reviewer workflow lives in `frontend/features/agentic-cms/review/`.
+It uses fictional submissions and browser-simulated reviews. No real files are
+read, models called, review skills executed, or document comments posted.
+
+### Access and navigation
+
+Sign in and open `/agentic-cms?tab=review` (a trailing slash also works).
+There is no dashboard navigation link yet; the OTCR Bot button opens chat.
+Select an accessible project, then Project Context, Client Call Notes, Documents, or AI Review.
+The existing backend-controlled feature gate must permit the account.
+Request/retry controls use the context API's `canEdit`: admins, LCs with project
+access, and the assigned PM can request reviews. Loading withholds actions;
+failed checks offer retry. Other readers can view status and feedback.
+Future review endpoints must enforce the existing flag and CMS permissions
+server-side; the demo's frontend controls are not server authorization.
+
+### Requesting and tracking reviews
+
+The queue filters by Not reviewed, Awaiting review, In progress, Completed, and
+Failed. Details identify the submission, file, version, workstream, and author.
+Selections use `?tab=review&submission=<id>`. The initial default stays selected
+when the queue reorders; explicit unavailable/empty links remain intact.
+
+| Level | Intended checks | Optional input |
+| --- | --- | --- |
+| Basic | Text quality and consistency; slide formatting when visuals are available | None |
+| Advanced | Storyline, evidence, recommendations, client/SOW/workstream alignment | Focus note, up to 500 characters |
+
+Advanced warns when both overview and scope are empty and links to Project
+Context without blocking requests. The warning includes unsaved editor values;
+the mock stores but does not analyze the focus note or project context.
+Runs move Awaiting → In progress → Completed or Failed; duplicate active runs
+are blocked. Basic takes about 8 seconds and Advanced 15 seconds in the demo.
+Completed reviews offer **Request another review**; Basic also offers **Run Advanced review**.
+Displayed minute estimates are provisional.
+
+Demo controls can force file-access, rate-limit, model-timeout, unsupported-file,
+or configuration failures. The first three offer retry; unsupported/configuration
+failures require corrective action and currently lack a new-request action.
+Retry creates a new run with the same level/focus note and retains failed history.
+Docs access failures explain Commenter sharing and retry the same submission link;
+the mock simulates corrected sharing without checking or changing permissions.
+
+### Feedback and mock limitations
+
+Completed reviews show a brief summary and a disabled **Open in Google Docs**
+or **Open in PowerPoint** demo button. A gray expandable section directly below
+holds feedback to apply or check. Older versions and stale decks carry warnings.
+Review completion does not approve a deliverable; final approval stays human.
+Ten Northwind Bikes samples belong to the first accessible project; others stay
+empty. Switching projects/tabs preserves project-scoped reviews and demo settings.
+All results, coverage, snapshots and links are fake; reload/sign-out resets state.
+
+PowerPoint outcomes mirror #198's `add_pptx_comments`; copy lives in `review/copy.ts`:
+
+| Outcome | Comments in deck | Next step |
+| --- | --- | --- |
+| `comments_live` / `already_posted` | All | Open the deck; no duplicates added |
+| `stale`, `invalid_anchor` | None | Review the latest version |
+| `unsupported_format` | None | Apply findings by hand |
+| `locked` | None | Close the deck, then retry posting |
+| `error` | Unconfirmed | Check the deck; retry only if comments are missing |
+
+The demo also supports partial posting. Posting-only retries preserve findings,
+coverage, counts and comment IDs. PowerPoint inspection is simulated visual
+coverage; text-only coverage when slide rendering fails is not simulated.
+Docs are text-only. Their results follow #198's `comment_google_doc` batch rules:
+changed-document or comment-access failures stop the batch with specific guidance.
+An unconfirmed save (`comment-uncertain`) may already exist; check before adding
+it again. Later comments were not attempted (`comment-failed`). A native comment
+with `anchorVerified: false` shows quoted versus attached text. Unknown outcomes
+or fallback reasons get cautious generic guidance rather than implying failure.
+
+### Local demo and checks
+
+Follow the README for dependencies, database, migrations and app servers.
+Set your Entra client ID in ignored `frontend/.env.local`, with a **Single-page
+application** redirect of `http://localhost:3000/auth/callback`; restart after edits.
+`AADSTS50011` indicates a redirect mismatch. Locally enable the existing flag and
+allowlist your enrolled account; checked-in defaults stay off. A project is required.
+Local-only `docker-compose.dev.yml` and `scripts/cms-dev-seed.cjs` support synthetic
+data; seeding requires `CMS_LOCAL_EMAIL` and the dedicated local dev database.
+No Lumen/Google key is needed for review demos; OTCR Bot needs separate Lumen setup.
+Run `npm --prefix frontend test` and `npm --prefix frontend run test:navigation:browser`,
+plus `node scripts/check-agentic-boundaries.cjs` and its `.test.cjs` negative tests.
+Browser tests use synthetic auth/context. Include flag-off/on evidence in the PR;
+they do not replace live sign-in, server permissions, or normal-CMS regression checks.
 
 ## Where each group builds
 
@@ -639,11 +894,14 @@ model's own conversions used the wrong daylight-saving offset; without it the ti
 are marked UTC. `weekStartDate`/`weekEndDate` are calendar dates and are never
 converted. A page of 50 deliverables fits in the map, and a workstream list that has only week dates still gets the calendar-date note. Skills loaded are research, whitepaper-writing and
 consulting-slides. Web search citations are live when a search key is configured.
-Full-source web reading, persistent chat history, document review and editors are not.
+Full-source web reading, persistent chat history and editors are not.
+The bot can read Google Doc submissions and post anchored comments (PM, LC or admin only;
+the doc must be shared with the bot's service account as Commenter).
 
 ## Required checks and PR review
 
 Group 2's five tools are documented in [MCP read-tool contracts](agentic-cms-mcp-contracts.md).
+The Google Docs tools are in the same file under "Google Docs review tools".
 See [MCP connection and usage](agentic-cms-mcp.md) for authentication, an SDK client,
 captured synthetic responses and current limitations.
 
@@ -715,7 +973,10 @@ saved values survive reload.
 `listDeliverables` and `getDeliverable` with strict input/output schemas, authorized query scopes,
 signed pagination, source metadata and explicit text truncation. Deliverable detail
 sections expose assignments, subtasks and submission history/feedback. All five
-operations are registered as read-only tools at `/agentic-cms/mcp`.
+operations are registered as read-only tools at `/agentic-cms/mcp`. The two Google Docs review
+tools are registered beside them
+([contracts](agentic-cms-mcp-contracts.md#google-docs-review-tools)); `comment_google_doc` is
+not read-only.
 
 For local PostgreSQL integration tests, start Docker Desktop and run
 `npm --prefix backend run test:integration` from the repository root. This manages
@@ -989,3 +1250,43 @@ Seven browser regression cases cover progress/duplicate clicks, failure/retry,
 a committed restore with a lost response, an unknown outcome, a teammate save
 racing with Undo, consecutive edits/draft blocking, and recovering the bot edit
 from history after a page reload.
+
+
+## Research / review / Documents integration checkpoint
+
+The integration branch combines research PR #202 (`01103ae`) with the combined
+review/document-editing PR #204 (`1636f36`), which includes PR #201 (`f583c8e`).
+The shared page retains Project Context, Client Call Notes, Research, Documents,
+and AI Review on both `/agentic-cms` and `/agentic-cms/`.
+
+Research remains CMS-native: its document adapter, schema, generation services,
+manual editor, auto-save, Undo and revision history are unchanged. Research edits
+use `edit_research_workspace`. Google Docs and PowerPoint edits retain their
+separate submission access checks and user approval cards; this merge does not
+publish research JSON to external documents or grant consultants reviewer writes.
+
+Chat accepts the research context alongside the existing document selection and
+approval fields. If both research and selected deliverable IDs are supplied they
+must match. Research context cannot be combined with a document approval request;
+the popup sends each through its own path. The controller checks selected
+research/deliverable visibility before starting the model stream. The agent keeps
+both the native research action and the review/document tools, including approval
+execution and image-bearing tool results. The internal research-editing skill
+continues to be loaded only by its editing service.
+
+Popup scopes reset when switching between research workspaces and selected
+Documents deliverables; reopening preserves its open state. Documents selection
+initializes the popup's project, and workstreams load when the popup opens.
+Research drafts stay mounted across tool tabs and still require confirmation
+before switching projects. Review deep links and the research source viewer remain
+available.
+
+Automated checkpoint evidence: 1,468 backend tests passed against local test
+PostgreSQL; 131 frontend unit tests passed; all 73 shared-page/context/research
+browser tests and 41 review browser tests passed. Backend/frontend type checks,
+lint and builds and the feature-boundary checker were run for the checkpoint.
+Flag-off tests still prevent feature operations, while flag-on tests exercise
+research edits/restore and review/document access without broadening permissions.
+This evidence uses synthetic fixtures and mocked providers; the planned manual
+research and same-project AI Review/Documents walkthroughs remain separate steps.
+No live document writes or deployment configuration changes are part of this merge.
