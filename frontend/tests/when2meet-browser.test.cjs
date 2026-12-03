@@ -21,13 +21,14 @@ async function setup(t, members, slots, width = 1440, options = {}) {
   const writes = [];
   await context.route('http://when2meet.test/**', route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/test.css') return route.fulfill({ contentType: 'text/css', body: styles });
     if (path.startsWith('/api/')) {
       if (route.request().method() === 'PUT') writes.push(route.request().postDataJSON());
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(
         path.startsWith('/api/when2meet/polls/poll-1') ? detail : responseFor(path.slice(4), 'PM')) });
     }
     return route.fulfill({ contentType: path === '/bundle.js' ? 'text/javascript' : 'text/html', body: path === '/bundle.js' ? bundle :
-      document.replace('<html>', '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>') });
+      document.replace('<html>', '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/test.css"></head>') });
   });
   const page = await context.newPage();
   const errors = [];
@@ -35,7 +36,6 @@ async function setup(t, members, slots, width = 1440, options = {}) {
   t.after(() => assert.deepEqual(errors, []));
   await page.goto('http://when2meet.test/when2meet');
   await page.locator('[data-group-slot="0"]').waitFor();
-  await page.addStyleTag({ content: styles });
   const popup = page.getByRole('region', { name: 'Time slot availability' });
   return { page, writes, popup,
     hover: async slot => {
@@ -176,6 +176,13 @@ for (const [width, height] of [[375, 667], [667, 375], [899, 520], [901, 520], [
       { slotIndex: 0, names: [], userIds: members.slice(0, 20).map(m => m.id) },
     ], width, { height });
     const clearOfNavbar = async label => {
+      // Resizing the viewport schedules the board's navbar measurement on the next frame.
+      await page.waitForFunction(() => {
+        const overlay = document.querySelector('.w2m-available-overlay');
+        const header = document.querySelector('header');
+        const measured = parseFloat(overlay.style.getPropertyValue('--w2m-navbar-bottom'));
+        return Math.abs(measured - Math.max(0, header.getBoundingClientRect().bottom)) < 0.5;
+      }, undefined, { timeout: 3000 });
       const layout = await popup.evaluate(element => {
         const navbar = document.querySelector('header').getBoundingClientRect();
         const bounds = element.getBoundingClientRect();
