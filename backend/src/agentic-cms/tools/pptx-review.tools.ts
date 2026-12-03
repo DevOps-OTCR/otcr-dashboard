@@ -31,13 +31,38 @@ function hasWithheldMarker(text: string): boolean {
   return WITHHELD_MARKERS.some((marker) => upper.includes(marker));
 }
 
-function slideIsWithheld(slide: DeckContent['slides'][number]): boolean {
+// A title that STARTS with a confidentiality label (e.g. "CONFIDENTIAL - Q3", "Proprietary: ...",
+// "[INTERNAL ONLY] roadmap") marks the whole slide as withheld even without bracketed markers.
+// Only the slide title (or, lacking one, the first body/other shape with text) is consulted, so a
+// footer that merely mentions "Confidential" does not hide the slide.
+const TITLE_MARKER_PATTERN = /^[\s[]*(?:CONFIDENTIAL|PROPRIETARY|INTERNAL\s+ONLY)\s*(?:$|[–—:;,.|\]-])/i;
+
+function titleText(slide: DeckContent['slides'][number]): string | undefined {
+  const shapes = slide.shapes;
+  const title = shapes.find((shape) => shape.type === 'title' && !!shape.text && shape.text.trim().length > 0);
+  if (title) return title.text;
+  const first = shapes.find((shape) => (shape.type === 'body' || shape.type === 'other') && shape.text && shape.text.trim().length > 0);
+  return first?.text;
+}
+
+export function titleIsWithheld(slide: DeckContent['slides'][number]): boolean {
+  const text = titleText(slide);
+  if (!text) return false;
+  const lines = text.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
+  if (!lines.length) return false;
+  if (TITLE_MARKER_PATTERN.test(lines[0])) return true;
+  if (lines.length > 1 && TITLE_MARKER_PATTERN.test(`${lines[0]} ${lines[1]}`)) return true;
+  return false;
+}
+
+export function slideIsWithheld(slide: DeckContent['slides'][number]): boolean {
   // Hidden when the XML show attribute hides it, when any shape text (incl. table cells) contains a
-  // marker, or when the speaker notes do.
+  // marker, when the speaker notes do, or when the title starts with a confidentiality label.
   const shapeTexts = slide.shapes.filter((shape) => shape.text).map((shape) => shape.text);
   return slide.hidden ||
     hasWithheldMarker(slide.speakerNotes ?? '') ||
-    shapeTexts.some((text) => hasWithheldMarker(text));
+    shapeTexts.some((text) => hasWithheldMarker(text)) ||
+    titleIsWithheld(slide);
 }
 
 function formatDeckSummary(deck: DeckContent): string {
@@ -214,7 +239,10 @@ export class PptxReviewTools {
       },
       describeForApproval: ({ findings }: { findings: Finding[] }) => ({
         summary: `Post ${findings.length} comment${findings.length === 1 ? '' : 's'} to the PowerPoint`,
-        items: findings.map((finding) => ({ where: `Slide ${finding.slideIndex}`, text: `[${finding.severity}] ${finding.comment}` })),
+        items: findings.map((finding) => ({
+          where: `Slide ${finding.slideIndex}`,
+          text: finding.comment.startsWith(`[${finding.severity}]`) ? finding.comment : `[${finding.severity}] ${finding.comment}`,
+        })),
       }),
       label: () => 'Posting PowerPoint review comments',
       run: (input: Target & { etag: string; findings: Finding[] }, ctx) => this.safe(async () => {
