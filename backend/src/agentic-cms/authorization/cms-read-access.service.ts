@@ -6,6 +6,9 @@ import { PrismaService } from '../../prisma/prisma.service';
 // Supply this from authenticated request.user, never from tool arguments.
 export type CmsReader = Pick<User, 'id' | 'email' | 'role'>;
 
+/** What a tool is about to do to a submitted file, whichever platform holds it. */
+export type DocumentAction = 'view' | 'comment' | 'edit';
+
 const roles = new Set(['ADMIN', 'LC', 'EXECUTIVE', 'PM', 'CONSULTANT', 'PARTNER']);
 const draftRoles = new Set(['ADMIN', 'LC', 'PM']);
 
@@ -106,5 +109,21 @@ export class CmsReadAccessService {
     });
     if (!record) this.deny();
     return access;
+  }
+
+  /**
+   * The one access rule for submitted files, shared by the Google Docs and PowerPoint tools so they
+   * cannot drift apart. Viewing needs access to the deliverable (membership, draft visibility).
+   * Commenting and editing are reviewer actions: admin, a project-member LC, or the project's PM.
+   * Sharing on Google or Microsoft is separate and is never a substitute for this check.
+   */
+  async assertDocumentAccess(
+    user: CmsReader,
+    target: { projectId: string; deliverableId: string },
+    action: DocumentAction,
+  ): Promise<void> {
+    // Anything but an explicit view needs write access, so an unexpected action fails closed.
+    if (action !== 'view') await this.assertContextWrite(user, target.projectId);
+    await this.assertDeliverableAccess(user, target.projectId, target.deliverableId);
   }
 }

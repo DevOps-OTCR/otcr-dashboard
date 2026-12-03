@@ -8,15 +8,21 @@ import { ChatRequestError, streamChat, type AgentEvent, type AgentSource } from 
 import type { ResearchChatTarget, ResearchChatResult, ResearchChatRequest } from './research-chat';
 import { MessageText } from './MessageText';
 import { pickWorkstream, type WorkstreamOption } from './workstream';
+import { chatDeliverable, DOC_EDITED_EVENT, isDocEdit } from './documents';
 
 type ProjectOption = { id: string; name: string; sprintTimezone?: string };
 type ToolStep = { id: string; label: string; status: 'running' | 'ok' | 'failed'; note?: string };
+// A write the bot prepared. Nothing is written until the user approves, which sends this id back.
+// Edit cards carry target.section (resolved on the server); comment cards do not.
+type ApprovalTarget = { deliverable: string; file: string; version: number; submittedAt: string; snapshot: string; section?: string };
+type ApprovalCard = { id: string; target: ApprovalTarget; summary: string; items: { where: string; text: string }[]; status: 'pending' | 'sent' | 'dismissed' };
 type UserEntry = { id: string; role: 'user'; text: string };
 type BotEntry = {
   id: string;
   role: 'assistant';
   text: string;
   tools: ToolStep[];
+  approvals: ApprovalCard[];
   sources: AgentSource[];
   error?: { message: string; retryable: boolean };
   pending: boolean;
@@ -55,18 +61,18 @@ function savedWidth() {
 let nextId = 0;
 const newId = () => `m${++nextId}`;
 
-export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: { researchTarget?: ResearchChatTarget; initialOpen?: boolean; onOpenChange?: (open: boolean) => void } = {}) {
+export function OtcrBot({ researchTarget, deliverable, initialOpen = false, onOpenChange }: { researchTarget?: ResearchChatTarget; deliverable?: { projectId: string; id: string }; initialOpen?: boolean; onOpenChange?: (open: boolean) => void } = {}) {
   const { getToken } = useAuth();
   const [open, updateOpen] = useState(initialOpen);
   const setOpen = useCallback((value: boolean) => { updateOpen(value); onOpenChange?.(value); }, [onOpenChange]);
   const [projects, setProjects] = useState<ProjectOption[] | null>(() => researchTarget ? [{ id: researchTarget.projectId, name: researchTarget.projectName ?? 'Selected project' }] : null);
   const [projectsError, setProjectsError] = useState(false);
-  const [projectId, setProjectId] = useState(researchTarget?.projectId ?? '');
+  const [projectId, setProjectId] = useState(researchTarget?.projectId ?? deliverable?.projectId ?? '');
   const [sprints, setSprints] = useState<WorkstreamOption[]>(() => researchTarget?.sprintId ? [{ id: researchTarget.sprintId, name: researchTarget.workstreamTitle ?? 'Selected workstream', weekStartDate: '', weekEndDate: '' }] : []);
   const [sprintId, setSprintId] = useState(researchTarget?.sprintId ?? '');
   // Which project's workstreams are loaded. Chat waits for them so the default week
   // can't change after a conversation has started.
-  const [sprintsFor, setSprintsFor] = useState(researchTarget?.projectId ?? '');
+  const [sprintsFor, setSprintsFor] = useState(researchTarget?.projectId ?? deliverable?.projectId ?? '');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [draft, setDraft] = useState('');
@@ -101,7 +107,7 @@ export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: {
 
   // Load the project's workstreams (sprints) and select the current one, if any.
   useEffect(() => {
-    if (researchTarget || !projectId) return; // the project-change handler already cleared the workstreams
+    if (researchTarget || !open || !projectId) return; // the project-change handler already cleared the workstreams
     let cancelled = false;
     const timeZone = projects?.find((p) => p.id === projectId)?.sprintTimezone;
     projectsAPI.getSprints(projectId)
@@ -117,7 +123,7 @@ export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: {
       })
       .catch(() => { if (!cancelled) { setSprints([]); setSprintId(''); setSprintsFor(projectId); } });
     return () => { cancelled = true; };
-  }, [projectId, projects, researchTarget]);
+  }, [open, projectId, projects, researchTarget]);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
@@ -151,7 +157,10 @@ export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: {
     setPendingEdit(null);
   }, []);
 
-  const send = useCallback(async (text: string) => {
+  // Tool names by call id, so tool_end (which carries only the id) can tell an edit apart.
+  const toolNames = useRef(new Map<string, string>());
+
+  const send = useCallback(async (text: string, approvalId?: string) => {
     const message = text.trim();
     if (!message || busy || !projectId || !workstreamsReady) return;
     if (pendingEdit && researchTarget?.version !== pendingEdit.version) return;
@@ -162,7 +171,7 @@ export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: {
     setEntries((list) => [
       ...list,
       { id: newId(), role: 'user', text: message },
-      { id: botId, role: 'assistant', text: '', tools: [], sources: [], pending: true },
+      { id: botId, role: 'assistant', text: '', tools: [], approvals: [], sources: [], pending: true },
     ]);
     setDraft('');
     setBusy(true);
@@ -183,6 +192,7 @@ export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: {
           updateBot(botId, (e) => ({ ...e, text: event.text }));
           break;
         case 'tool_start':
+          toolNames.current.set(event.id, event.name);
           updateBot(botId, (e) => ({ ...e, tools: [...e.tools, { id: event.id, label: event.label, status: 'running' }] }));
           break;
         case 'tool_end':
@@ -190,6 +200,12 @@ export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: {
             ...e,
             tools: e.tools.map((t) => (t.id === event.id ? { ...t, status: event.ok ? 'ok' : 'failed', note: event.note } : t)),
           }));
+          // Lets an embedded preview of the Doc (Documents tab) reload.
+          if (isDocEdit(toolNames.current.get(event.id), event.ok, event.awaitingApproval)) window.dispatchEvent(new Event(DOC_EDITED_EVENT));
+          toolNames.current.delete(event.id);
+          break;
+        case 'approval_required':
+          updateBot(botId, (e) => ({ ...e, approvals: [...e.approvals, { id: event.id, target: event.target, summary: event.summary, items: event.items, status: 'pending' }] }));
           break;
         case 'sources':
           updateBot(botId, (e) => ({ ...e, sources: event.sources }));
@@ -217,11 +233,13 @@ export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: {
     try {
       const token = await getToken();
       if (!token) throw new ChatRequestError('Your session expired. Sign in again.', false);
-      const research: ResearchChatRequest | undefined = researchTarget ? {
+      const research: ResearchChatRequest | undefined = researchTarget && !approvalId ? {
         deliverableId: researchTarget.deliverableId, expectedVersion: researchTarget.version, editingBlocked: researchTarget.blocked,
         ...(pendingEdit ? { pending: { prompt: pendingEdit.pending.prompt, clarifications: [...pendingEdit.pending.clarifications, { question: pendingEdit.question, answer: message }] } } : {}),
       } : undefined;
-      await streamChat({ projectId, sprintId: sprintId || undefined, conversationId, message, ...(research ? { research } : {}) }, token, onEvent, abort.signal);
+      const deliverableId = researchTarget?.deliverableId ?? chatDeliverable(projectId, deliverable);
+      await streamChat({ projectId, sprintId: sprintId || undefined, conversationId, deliverableId, approvalId, message, ...(research ? { research } : {}) }, token, onEvent, abort.signal);
+
     } catch (err) {
       if (abort.signal.aborted) {
         updateBot(botId, (e) => ({ ...e, text: `${e.text}${e.text ? '\n\n' : ''}${researchTarget ? '(Stopped. Check Version history if a save had already completed.)' : '(Stopped)'}` }));
@@ -239,7 +257,7 @@ export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: {
       if (abortRef.current === abort) abortRef.current = null;
       setBusy(false);
     }
-  }, [busy, projectId, sprintId, workstreamsReady, conversationId, getToken, updateBot, researchTarget, pendingEdit]);
+  }, [busy, projectId, sprintId, workstreamsReady, conversationId, getToken, updateBot, researchTarget, pendingEdit, deliverable]);
 
   const undoResearch = async (botId: string, edit: Extract<ResearchChatResult, { status: 'saved' }>) => {
     if (!researchTarget || researchTarget.blocked || researchTarget.version !== edit.savedVersion || busy || undoInFlight.current) return;
@@ -255,6 +273,15 @@ export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: {
     } catch {
       if (generation === chatGeneration.current) updateBot(botId, entry => ({ ...entry, undoError: { message: 'Could not confirm whether Undo saved. Reload saved research and check Version history.', retryable: false } }));
     } finally { undoInFlight.current = false; researchTarget.setBusy(false); setUndoingId(null); setBusy(false); }
+  };
+
+  const setApproval = (botId: string, approvalId: string, status: ApprovalCard['status']) =>
+    updateBot(botId, (e) => ({ ...e, approvals: e.approvals.map((a) => (a.id === approvalId ? { ...a, status } : a)) }));
+
+  const approve = (botId: string, card: ApprovalCard) => {
+    if (busy) return;
+    setApproval(botId, card.id, 'sent');
+    void send(card.target.section ? 'Make the approved edit.' : 'Post the approved comments.', card.id);
   };
 
   const retry = (botId: string) => {
@@ -384,6 +411,39 @@ export function OtcrBot({ researchTarget, initialOpen = false, onOpenChange }: {
             {entry.pending && !entry.text && (
               <div className="flex items-center gap-2 text-xs text-slate-500"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Thinking…</div>
             )}
+            {entry.approvals.map((card) => (
+              <div key={card.id} className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs dark:border-blue-900 dark:bg-blue-950">
+                <p className="break-words font-semibold text-slate-800 dark:text-slate-100">
+                  {card.target.deliverable} · {card.target.file} · v{card.target.version} · submitted {new Date(card.target.submittedAt).toLocaleDateString()}
+                </p>
+                {card.target.section && <p className="mt-0.5 font-medium">Section: {card.target.section}</p>}
+                <p className="mt-0.5 text-slate-500 dark:text-slate-400">Snapshot {card.target.snapshot}</p>
+                <p className="mt-2 font-semibold text-slate-800 dark:text-slate-100">{card.summary}</p>
+                <p className="mt-0.5 text-slate-600 dark:text-slate-300">{card.target.section ? 'Nothing has been changed yet.' : 'Nothing has been posted yet.'}</p>
+                <ul className="mt-2 max-h-56 space-y-2 overflow-y-auto">
+                  {card.items.map((item, i) => (
+                    <li key={i} className="rounded border border-blue-100 bg-white p-2 dark:border-blue-900 dark:bg-slate-900">
+                      <p className="break-words text-slate-500 dark:text-slate-400">{item.where}</p>
+                      <p className="mt-0.5 whitespace-pre-wrap break-words text-slate-800 dark:text-slate-100">{item.text}</p>
+                    </li>
+                  ))}
+                </ul>
+                {card.status === 'pending' ? (
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" onClick={() => approve(entry.id, card)} disabled={busy}
+                      className="rounded-lg bg-blue-700 px-3 py-1.5 font-semibold text-white hover:bg-blue-800 disabled:opacity-40">
+                      {card.target.section ? 'Make this edit' : `Post ${card.items.length === 1 ? '1 comment' : `${card.items.length} comments`}`}
+                    </button>
+                    <button type="button" onClick={() => setApproval(entry.id, card.id, 'dismissed')} disabled={busy}
+                      className="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-white disabled:opacity-40 dark:border-slate-600 dark:hover:bg-slate-800">
+                      {card.target.section ? <>Don&apos;t edit</> : <>Don&apos;t post</>}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-slate-600 dark:text-slate-300">{card.target.section ? (card.status === 'sent' ? 'Sent for editing.' : 'Not making this edit.') : (card.status === 'sent' ? 'Sent for posting.' : 'Not posting these.')}</p>
+                )}
+              </div>
+            ))}
             {entry.sources.length > 0 && (
               <div className="rounded-lg border border-slate-200 p-2 text-xs dark:border-slate-700">
                 <p className="mb-1 font-semibold text-slate-600 dark:text-slate-300">Sources</p>

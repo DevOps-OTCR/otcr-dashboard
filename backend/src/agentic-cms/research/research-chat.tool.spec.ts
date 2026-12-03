@@ -8,6 +8,7 @@ import { RunInput } from '../agent/agent.types';
 import { assistantMessage } from '../model/model-client';
 import { SkillLibrary } from '../skills/skill-library';
 import { ToolRegistry } from '../tools/tool-registry';
+import { WriteApprovals } from '../tools/write-approvals';
 import { WebSearchTool } from '../tools/web-search.tool';
 import { LoadSkillTool } from '../tools/load-skill.tool';
 import { CmsReadTools } from '../tools/cms-read.tools';
@@ -61,7 +62,7 @@ describe('Research editing through the existing bot', () => {
   it.each([true, false])('real agent routing observes feature enabled=%s', async enabled => {
     const config = { get: (key: string) => key === 'AGENTIC_CMS_ENABLED' ? String(enabled) : undefined } as ConfigService;
     const skills = new SkillLibrary(config);
-    const tools = new ToolRegistry(new WebSearchTool(new TavilySearchClient(config)), new LoadSkillTool(skills), new CmsReadTools({} as never));
+    const tools = new ToolRegistry(new WebSearchTool(new TavilySearchClient(config)), new LoadSkillTool(skills), new CmsReadTools({} as never), { tools: [] } as never, { tools: [] } as never, { tools: [] } as never, { tools: [] } as never, new WriteApprovals());
     const stream = jest.fn(async (req, onText) => {
       if (req.messages.some(m => m.role === 'tool')) {
         onText('Saved the edit.'); return { text: 'Saved the edit.', toolCalls: [], message: assistantMessage('Saved the edit.', []) };

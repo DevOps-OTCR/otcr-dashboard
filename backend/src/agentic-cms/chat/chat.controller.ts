@@ -1,6 +1,6 @@
 import { researchChatContext } from '../research/research-chat.tool';
 import { parseResearch } from '../research/research.schemas';
-import { Body, Controller, ForbiddenException, NotFoundException, Post, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, NotFoundException, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { GetUser } from '../../common/get-user.decorator';
 import { ProjectsService } from '../../projects/projects.service';
@@ -8,6 +8,7 @@ import { toAgentErrorEvent } from '../agent/agent-errors';
 import type { AgentEvent } from '../agent/agent.events';
 import { AgentService } from '../agent/agent.service';
 import type { AgentUser } from '../agent/agent.types';
+import { CmsReadAccessService, type CmsReader } from '../authorization/cms-read-access.service';
 import { ChatDto } from './chat.dto';
 
 // The global AgenticCmsGuard already checks the release flag, signs the user in
@@ -17,14 +18,21 @@ export class ChatController {
   constructor(
     private readonly agent: AgentService,
     private readonly projects: ProjectsService,
+    private readonly access: CmsReadAccessService,
   ) {}
 
 // POST /agentic-cms/chat — streams AgentEvents as Server-Sent Events.
   @Post()
-  async chat(@Body() dto: ChatDto, @GetUser() user: AgentUser, @Res() res: Response) {
+  async chat(@Body() dto: ChatDto, @GetUser() user: CmsReader, @Res() res: Response) {
     const research = dto.research === undefined ? undefined : parseResearch(researchChatContext, dto.research);
+    if (research && dto.approvalId) throw new BadRequestException('Research edits and document approvals are separate requests.');
+    if (research && dto.deliverableId && research.deliverableId !== dto.deliverableId) {
+      throw new BadRequestException('Research and selected deliverable must match.');
+    }
     await this.projects.assertProjectAccess(dto.projectId, user);
     if (dto.sprintId) await this.assertSprintVisible(dto.projectId, dto.sprintId, user);
+    const deliverableId = research?.deliverableId ?? dto.deliverableId;
+    if (deliverableId) await this.access.assertDeliverableAccess(user, dto.projectId, deliverableId);
 
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -43,7 +51,7 @@ export class ChatController {
 
     try {
       await this.agent.run(
-        { user, projectId: dto.projectId, sprintId: dto.sprintId, conversationId: dto.conversationId, message: dto.message, research, signal: abort.signal },
+        { user, projectId: dto.projectId, sprintId: dto.sprintId, conversationId: dto.conversationId, deliverableId, approvalId: dto.approvalId, message: dto.message, research, signal: abort.signal },
         send,
       );
     } catch (err) {
