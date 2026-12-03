@@ -149,8 +149,8 @@ otherwise the response is a plain 403 before any model call. The reply is a
 | `{"type":"conversation","id"}` | Send this id back as `conversationId` to continue the chat |
 | `{"type":"text_delta","text"}` | Next piece of the answer |
 | `{"type":"text_replace","text"}` | Replaces this reply's text so far (sent after a word-limit cut) |
-| `{"type":"tool_start","id","name","label"}` / `{"type":"tool_end","id","ok","note?"}` | Tool progress for the UI |
-| `{"type":"approval_required","id","tool","target":{"deliverable","file","version","submittedAt","snapshot"},"summary","items":[{"where","text"}]}` | The bot prepared a write (such as review comments). **Nothing has been written.** Show `target` (the CMS file the click will change) and the items with a Post button that sends `id` back as `approvalId` |
+| `{"type":"tool_start","id","name","label"}` / `{"type":"tool_end","id","ok","note?","awaitingApproval?"}` | Tool progress for the UI. `awaitingApproval: true` means the write was only prepared for an approval card, not saved |
+| `{"type":"approval_required","id","tool","target":{"deliverable","file","version","submittedAt","snapshot","section?"},"summary","items":[{"where","text"}]}` | The bot prepared a write (such as review comments). **Nothing has been written.** Show `target` (the CMS file the click will change) and the items with a Post button that sends `id` back as `approvalId`. `section` is set only for edits; the server resolved it, and the button reads "Make this edit" |
 | `{"type":"sources","sources":[{"id","title","url"}]}` | Sources found so far this turn, so `[id]` links work while streaming; the last event of a turn lists only the cited ones, including any from earlier turns. An `id` means the same URL for the whole conversation |
 | `{"type":"error","kind","retryable","message"}` | A user-safe error (see below) |
 | `{"type":"done"}` | End of the reply |
@@ -296,10 +296,10 @@ with their own user.
 
 ### Google Docs editing
 
-`setup_google_doc_sections` and `edit_google_doc` (`GoogleDocEditService`) add and replace text in one
-section of a submitted Google Doc, one tab per section, guarded by the Doc's `revisionId` and verified
-by a re-read. They use the review flow's permissions and approval card, and recheck the feature flag
-before each Google write. Limits: the bot must be **Editor**; it cannot create Docs (service accounts
+The OTCR Bot tool `edit_google_doc` adds and replaces text in one section of a submitted Google Doc,
+one tab per section, guarded by the Doc's `revisionId` and verified by a re-read. The service method
+`GoogleDocEditService.setupSections` (called from server code, not a tool) creates those tabs. Both use
+the review flow's permissions, and the service rechecks the feature flag before each Google write. Limits: the bot must be **Editor**; it cannot create Docs (service accounts
 have no Drive storage), so a consultant copies the template and shares it; plain paragraphs only.
 See [agentic-cms-google-docs-editing.md](agentic-cms-google-docs-editing.md) and the
 [service contracts](agentic-cms-mcp-contracts.md#edit_google_doc). Changes here need Isaiah's review.
@@ -319,6 +319,16 @@ and fixes, the operator reported that every manual test passed on 2026-11-29. Th
 history matches the saved changes. File sharing levels have not been tested. Before merging with `group1/review-integration`, editing must follow its hidden-slide rule. See
 [agentic-cms-pptx-editing.md](agentic-cms-pptx-editing.md) for the interface, permissions, demo
 steps, test results and limits.
+
+### Google Doc preview
+
+The Documents tab embeds a submitted Google Doc with Google's own `/preview` page, signed in as the
+viewer (not the bot), sandboxed and sent without a referrer. A viewer without access sees Google's
+request-access page, and browsers that block third-party cookies may show Google's sign-in instead;
+the "Open in Google Docs" link works either way. The CMS backend reads nothing for this preview. After
+OTCR Bot reports a saved edit (`tool_end` with `ok` and no `awaitingApproval`), the tab reloads the
+preview. The **Agentic CMS** navbar link is rendered by the feature into an empty `#agentic-cms-nav`
+element in `AppNavbar.tsx`, so it exists only when the backend enables the feature.
 
 ### PowerPoint preview
 
