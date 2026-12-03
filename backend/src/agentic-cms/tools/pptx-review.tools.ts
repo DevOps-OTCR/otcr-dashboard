@@ -35,7 +35,7 @@ function hasWithheldMarker(text: string): boolean {
 // "[INTERNAL ONLY] roadmap") marks the whole slide as withheld even without bracketed markers.
 // Only the slide title (or, lacking one, the first body/other shape with text) is consulted, so a
 // footer that merely mentions "Confidential" does not hide the slide.
-const TITLE_MARKER_PATTERN = /^[\s[]*(?:CONFIDENTIAL|PROPRIETARY|INTERNAL\s+ONLY)\s*(?:$|[\-–—:;,.|\]])/i;
+const TITLE_MARKER_PATTERN = /^[\s[]*(?:CONFIDENTIAL|PROPRIETARY|INTERNAL\s+ONLY)\s*(?:$|[–—:;,.|\]-])/i;
 
 function titleText(slide: DeckContent['slides'][number]): string | undefined {
   const shapes = slide.shapes;
