@@ -259,8 +259,8 @@ test('month view shows the whole month and still saves a drag', async t => {
   const cellCount = await page.locator('div.grid.grid-cols-7 > div').count();
   assert.ok(cellCount === 35 || cellCount === 42, `expected 35 or 42 cells, got ${cellCount}`);
 
-  const first = day(0);
-  const monthFirst = new Date(first.getFullYear(), first.getMonth(), 1, 12, 0, 0, 0);
+  const displayedMonth = new Date();
+  const monthFirst = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth(), 1, 12, 0, 0, 0);
   const gridStartDow = (monthFirst.getDay() + 6) % 7;
   const gridStart = new Date(monthFirst.getFullYear(), monthFirst.getMonth(), monthFirst.getDate() - gridStartDow, 12, 0, 0, 0);
   const target = day(4);
