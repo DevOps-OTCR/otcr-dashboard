@@ -279,7 +279,7 @@ function chartTitle(chart: any): string {
     if (Array.isArray(node)) { for (const item of node) walk(item); return; }
     if (node.t !== undefined) {
       for (const t of asArray(node.t)) {
-        const v = nodeText(t?.v);
+        const v = nodeText(t);
         if (v) parts.push(v);
       }
     }
@@ -322,18 +322,38 @@ function summarizeChart(chartSpace: any): string {
     }
   }
 
+  // Categories are read from the first series and indexed by pt @_idx so sparse points keep their slot.
+  const categoryByIndex = new Map<number, string>();
   if (seriesList.length) {
     const firstSer = seriesList[0].ser;
     const catValues = seriesCache(firstSer?.cat);
-    if (catValues.length) lines.push(`Categories: ${catValues.join(', ')}`);
+    if (catValues.length) {
+      for (const pt of orderPoints(firstSer?.cat?.strRef?.strCache?.pt ?? firstSer?.cat?.numRef?.numCache?.pt ?? firstSer?.cat?.strLit?.pt ?? firstSer?.cat?.numLit?.pt ?? firstSer?.cat?.strCache?.pt ?? firstSer?.cat?.numCache?.pt)) {
+        const s = nodeText(pt?.v);
+        if (s) categoryByIndex.set(Number(pt?.['@_idx']), s);
+      }
+      if (!categoryByIndex.size) catValues.forEach((v, i) => categoryByIndex.set(i, v));
+      lines.push(`Categories: ${catValues.join(', ')}`);
+    }
   }
 
   for (const { chartTypeName, ser } of seriesList) {
     const name = seriesName(ser?.tx);
-    // Scatter charts carry values under yVal; everything else uses val.
-    const values = seriesCache(chartTypeName === 'scatterChart' ? ser?.yVal : ser?.val);
+    // Scatter charts carry values under yVal; everything else uses val. Scatter categories come from xVal.
+    const valueNode = chartTypeName === 'scatterChart' ? ser?.yVal : ser?.val;
+    const valuePoints = orderPoints(valueNode?.numRef?.numCache?.pt ?? valueNode?.strRef?.strCache?.pt ?? valueNode?.numLit?.pt ?? valueNode?.strLit?.pt ?? valueNode?.numCache?.pt ?? valueNode?.strCache?.pt);
     const label = name ? `Series ${name}` : 'Series';
-    lines.push(values.length ? `${label}: ${values.join(', ')}` : label);
+    if (!valuePoints.length) {
+      lines.push(label);
+      continue;
+    }
+    const maxIdx = Math.max(...valuePoints.map((pt) => Number(pt?.['@_idx'])), categoryByIndex.size ? categoryByIndex.size - 1 : 0);
+    const ordered: string[] = [];
+    for (let i = 0; i <= maxIdx; i++) {
+      const point = valuePoints.find((pt) => Number(pt?.['@_idx']) === i);
+      ordered.push(point ? nodeText(point?.v) : '');
+    }
+    lines.push(`${label}: ${ordered.join(', ')}`);
   }
 
   const axisTitles: string[] = [];

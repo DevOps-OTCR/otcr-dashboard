@@ -35,11 +35,11 @@ function hasWithheldMarker(text: string): boolean {
 // "[INTERNAL ONLY] roadmap") marks the whole slide as withheld even without bracketed markers.
 // Only the slide title (or, lacking one, the first body/other shape with text) is consulted, so a
 // footer that merely mentions "Confidential" does not hide the slide.
-const TITLE_MARKER_PATTERN = /^[\s[]*(?:CONFIDENTIAL|PROPRIETARY|INTERNAL\s+ONLY)(?=$|[\s\-:,;.\]])/i;
+const TITLE_MARKER_PATTERN = /^[\s[]*(?:CONFIDENTIAL|PROPRIETARY|INTERNAL\s+ONLY)\s*(?:$|[\-–—:;,.|\]])/i;
 
 function titleText(slide: DeckContent['slides'][number]): string | undefined {
   const shapes = slide.shapes;
-  const title = shapes.find((shape) => shape.type === 'title');
+  const title = shapes.find((shape) => shape.type === 'title' && !!shape.text && shape.text.trim().length > 0);
   if (title) return title.text;
   const first = shapes.find((shape) => (shape.type === 'body' || shape.type === 'other') && shape.text && shape.text.trim().length > 0);
   return first?.text;
@@ -235,7 +235,10 @@ export class PptxReviewTools {
       },
       describeForApproval: ({ findings }: { findings: Finding[] }) => ({
         summary: `Post ${findings.length} comment${findings.length === 1 ? '' : 's'} to the PowerPoint`,
-        items: findings.map((finding) => ({ where: `Slide ${finding.slideIndex}`, text: `[${finding.severity}] ${finding.comment}` })),
+        items: findings.map((finding) => ({
+          where: `Slide ${finding.slideIndex}`,
+          text: finding.comment.startsWith(`[${finding.severity}]`) ? finding.comment : `[${finding.severity}] ${finding.comment}`,
+        })),
       }),
       label: () => 'Posting PowerPoint review comments',
       run: (input: Target & { etag: string; findings: Finding[] }, ctx) => this.safe(async () => {

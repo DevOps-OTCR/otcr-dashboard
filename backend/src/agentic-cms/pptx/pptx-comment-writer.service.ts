@@ -356,12 +356,14 @@ export class PptxCommentWriterService {
       }
       // Match both text and shape anchor; identical wording can legitimately target two shapes.
       const entries = makeParser().parse(existing)?.cmLst?.cm ?? [];
+      // Strip any leading repeated severity tags so older double-tagged comments match the new text.
+      const stripSeverity = (text: string): string => text.replace(/^(?:\[(?:BLOCKING|MATERIAL|MINOR)\]\s*)+/i, '');
       const seen = new Set(entries.map((entry: any) => JSON.stringify([
         // deMkLst/spMk@id is the correct anchor; sldMkLst/spMk@spId matches comments from older builds.
-        entry.txBody?.p?.r?.t ?? '', String(entry.deMkLst?.spMk?.['@_id'] ?? entry.sldMkLst?.spMk?.['@_spId'] ?? ''),
+        stripSeverity(entry.txBody?.p?.r?.t ?? ''), String(entry.deMkLst?.spMk?.['@_id'] ?? entry.sldMkLst?.spMk?.['@_spId'] ?? ''),
       ])));
       const fresh = comments.filter((comment) => {
-        const key = JSON.stringify([escapeXml(comment.text), comment.shapeId ?? '']);
+        const key = JSON.stringify([stripSeverity(escapeXml(comment.text)), comment.shapeId ?? '']);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;

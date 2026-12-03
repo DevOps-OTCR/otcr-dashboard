@@ -24,7 +24,7 @@ function makeSlide(over: Partial<Slide> = {}): Slide {
 }
 
 const CHART_XML = `<?xml version='1.0' encoding='UTF-8' standalone='yes'?>
-<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:date1904 val="0"/><c:chart><c:autoTitleDeleted val="0"/><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>NPV (10 yr, $M)</c:v></c:pt></c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:f>Sheet1!$A$2:$A$4</c:f><c:strCache><c:ptCount val="3"/><c:pt idx="0"><c:v>Option A: Leased</c:v></c:pt><c:pt idx="1"><c:v>Option B: Dryer + Bins</c:v></c:pt><c:pt idx="2"><c:v>Option C: Full Build</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:f>Sheet1!$B$2:$B$4</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="3"/><c:pt idx="0"><c:v>0.4</c:v></c:pt><c:pt idx="1"><c:v>2.9</c:v></c:pt><c:pt idx="2"><c:v>1.6</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:dLbls><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill><a:srgbClr val="1A1A1A"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/><c:showLeaderLines val="1"/></c:dLbls><c:gapWidth val="80"/><c:axId val="-2068027336"/><c:axId val="-2113994440"/></c:barChart><c:catAx><c:axId val="-2068027336"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="-2113994440"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx><c:valAx><c:axId val="-2113994440"/><c:scaling/><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="-2068027336"/><c:crosses val="autoZero"/></c:valAx></c:plotArea><c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend><c:dispBlanksAs val="gap"/></c:chart><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr><c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:date1904 val="0"/><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>NPV by option</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>NPV (10 yr, $M)</c:v></c:pt></c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:f>Sheet1!$A$2:$A$4</c:f><c:strCache><c:ptCount val="3"/><c:pt idx="0"><c:v>Option A: Leased</c:v></c:pt><c:pt idx="1"><c:v>Option B: Dryer + Bins</c:v></c:pt><c:pt idx="2"><c:v>Option C: Full Build</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:f>Sheet1!$B$2:$B$4</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="3"/><c:pt idx="0"><c:v>0.4</c:v></c:pt><c:pt idx="1"><c:v>2.9</c:v></c:pt><c:pt idx="2"><c:v>1.6</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:dLbls><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill><a:srgbClr val="1A1A1A"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/><c:showLeaderLines val="1"/></c:dLbls><c:gapWidth val="80"/><c:axId val="-2068027336"/><c:axId val="-2113994440"/></c:barChart><c:catAx><c:axId val="-2068027336"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="-2113994440"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx><c:valAx><c:axId val="-2113994440"/><c:scaling/><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="-2068027336"/><c:crosses val="autoZero"/></c:valAx></c:plotArea><c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend><c:dispBlanksAs val="gap"/></c:chart><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr><c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
 
 import * as JSZip from 'jszip';
 
@@ -159,6 +159,45 @@ describe('slide / title withholding filters', () => {
     expect(slideIsWithheld(slide)).toBe(false);
   });
 
+  it('does NOT withhold "Proprietary software market overview" title', () => {
+    const slide = makeSlide({
+      title: 'Proprietary software market overview',
+      shapes: [makeShape(2, 'Title', 'title', 'Proprietary software market overview')],
+    });
+    expect(titleIsWithheld(slide)).toBe(false);
+    expect(slideIsWithheld(slide)).toBe(false);
+  });
+
+  it('does NOT withhold "Confidential findings" title', () => {
+    const slide = makeSlide({
+      title: 'Confidential findings',
+      shapes: [makeShape(2, 'Title', 'title', 'Confidential findings')],
+    });
+    expect(titleIsWithheld(slide)).toBe(false);
+    expect(slideIsWithheld(slide)).toBe(false);
+  });
+
+  it('withholds a title with CONFIDENTIAL followed by an en dash', () => {
+    const slide = makeSlide({
+      title: 'CONFIDENTIAL – pricing',
+      shapes: [makeShape(2, 'Title', 'title', 'CONFIDENTIAL – pricing')],
+    });
+    expect(titleIsWithheld(slide)).toBe(true);
+    expect(slideIsWithheld(slide)).toBe(true);
+  });
+
+  it('withholds a slide whose other shape starts with CONFIDENTIAL even when title shape is empty', () => {
+    const slide = makeSlide({
+      title: '',
+      shapes: [
+        makeShape(2, 'Title', 'title', ''),
+        makeShape(3, 'Body', 'other', 'CONFIDENTIAL - notes'),
+      ],
+      bodyText: ['CONFIDENTIAL - notes'],
+    });
+    expect(slideIsWithheld(slide)).toBe(true);
+  });
+
   it('does NOT withhold a title that merely starts with Confidentiality', () => {
     const confidentialitySlide: SlideContent = makeSlide({
       title: 'Confidentiality agreement overview',
@@ -187,6 +226,7 @@ describe('PptxReaderService chart text extraction', () => {
     expect(text).toContain('Categories: Option A: Leased, Option B: Dryer + Bins, Option C: Full Build');
     expect(text).toContain('Series NPV (10 yr, $M): 0.4, 2.9, 1.6');
     expect(text).toContain('Axis titles: none');
+    expect(text).toContain('Chart: NPV by option');
   });
 });
 
@@ -199,6 +239,10 @@ describe('SlideSubmissionsService.isWordOrPowerPointLink', () => {
 
   it('accepts a Google Docs document link', () => {
     expect(isLink('https://docs.google.com/document/d/abc/edit')).toBe(true);
+  });
+
+  it('accepts a Google Docs document link with /u/1/ path segment', () => {
+    expect(isLink('https://docs.google.com/document/u/1/d/abc/edit')).toBe(true);
   });
 
   it('accepts a SharePoint :p: link', () => {

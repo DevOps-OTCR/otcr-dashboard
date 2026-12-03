@@ -20,7 +20,7 @@ export class SlideSubmissionsController {
     private readonly authService: AuthService,
   ) {}
 
-private async getUserFromHeader(authorization: string) {
+  private async getUserFromHeader(authorization: string) {
     if (!authorization) {
       throw new UnauthorizedException('No authorization header');
     }
