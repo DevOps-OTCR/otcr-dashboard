@@ -298,6 +298,18 @@ describe('PptxReaderService chart text extraction', () => {
     const text = await chartText(xml);
     expect(text).toContain('Series NoIdx: 1, 2, 3');
   });
+
+  it('withholds a chart slide whose last of 250 category labels is confidential, and the chart text contains it', async () => {
+    const catPts = Array.from({ length: 250 }, (_, i) => `<c:pt idx="${i}"><c:v>${i === 249 ? '[CONFIDENTIAL] pricing tier' : `Cat ${i}`}</c:v></c:pt>`).join('');
+    const chartXml = `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea><c:barChart><c:ser><c:tx><c:v>Sales</c:v></c:tx><c:cat><c:strRef><c:strCache>${catPts}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="249"><c:v>42</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`;
+    const buffer = await buildChartPptx(chartXml);
+    const deck = await new PptxReaderService().extractDeck(buffer);
+    expect(slideIsWithheld(deck.slides[0])).toBe(true);
+    const shapes = deck.slides[0].shapes as Array<{ text?: string }>;
+    const chart = shapes.find((s) => typeof s.text === 'string' && s.text.includes('Categories:'));
+    expect(chart).toBeDefined();
+    expect(chart!.text as string).toContain('[CONFIDENTIAL]');
+  });
 });
 
 describe('SlideSubmissionsService.isWordOrPowerPointLink', () => {
