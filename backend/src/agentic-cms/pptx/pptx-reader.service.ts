@@ -171,7 +171,9 @@ function parseShapes(spTree: any): ShapeInfo[] {
     const type = graphicType.includes('chart') ? 'chart' : graphicType.includes('table') ? 'table' : 'other';
     // Table cell text is surfaced in `text` so the withheld-marker check sees it (not just titles/body).
     const text = type === 'table' ? getTableText(frame) : '';
-    shapes.push({ spId, name, type, hasCreationId: false, text });
+    // removeNSPrefix turns the chart frame's r:id into '@_id'.
+    const chartRelId = type === 'chart' ? String(frame.graphic?.graphicData?.chart?.['@_id'] ?? '') || undefined : undefined;
+    shapes.push({ spId, name, type, hasCreationId: false, text, ...(chartRelId ? { chartRelId } : {}) });
   }
 
   const groups = Array.isArray(spTree.grpSp) ? spTree.grpSp : spTree.grpSp ? [spTree.grpSp] : [];
@@ -193,6 +195,159 @@ function getTableText(frame: any): string {
     }
   }
   return lines.join('\n');
+}
+
+/** Wraps a single node-or-array in an array so callers can iterate uniformly. */
+function asArray(value: any): any[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+/** Order cache points by their @_idx attribute (string compare is fine for typical indices). */
+function orderPoints(points: any[]): any[] {
+  return [...points].sort((a, b) => String(a?.['@_idx'] ?? '').localeCompare(String(b?.['@_idx'] ?? ''), 'en', { numeric: true }));
+}
+
+/**
+ * Reads the text of a leaf value node (c:v, c:f, etc). With parseTagValue:false and no isArray
+ * entry for these tags, fast-xml-parser can hand back either the raw string or an object whose
+ * "#text" holds it (when the node also carries attributes), or an array of either. Flatten all of
+ * those into a single trimmed string.
+ */
+function nodeText(node: any): string {
+  if (node === undefined || node === null) return '';
+  if (typeof node === 'string') return node.trim();
+  if (typeof node === 'number' || typeof node === 'boolean') return String(node);
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const s = nodeText(item);
+      if (s) return s;
+    }
+    return '';
+  }
+  if (typeof node === 'object') {
+    if (node['#text'] !== undefined) return nodeText(node['#text']);
+    if (node.v !== undefined) return nodeText(node.v);
+  }
+  return '';
+}
+
+/** Reads pt/v text out of a strCache or numCache node, ordered by idx. */
+function cacheValues(cache: any): string[] {
+  if (!cache) return [];
+  const points = orderPoints(asArray(cache.pt));
+  const out: string[] = [];
+  for (const pt of points) {
+    const s = nodeText(pt?.v);
+    if (s) out.push(s);
+  }
+  return out;
+}
+
+/**
+ * Values of a series data node (cat, val, xVal, yVal, bubbleSize). Real files nest the cache under
+ * a reference (strRef.strCache / numRef.numCache) or a literal (strLit / numLit), but some writers
+ * put the cache directly on the node, so accept both shapes.
+ */
+function seriesCache(node: any): string[] {
+  if (!node) return [];
+  return cacheValues(
+    node.strRef?.strCache ??
+    node.numRef?.numCache ??
+    node.strLit ??
+    node.numLit ??
+    node.strCache ??
+    node.numCache,
+  );
+}
+
+/** Value of ser.tx: from strRef.strCache pt v, or from tx.v (literal). */
+function seriesName(tx: any): string {
+  if (!tx) return '';
+  const fromCache = cacheValues(tx.strRef?.strCache);
+  if (fromCache.length) return fromCache.join(' ');
+  return nodeText(tx.v);
+}
+
+/** Concatenates all a:t text under chartSpace.chart.title (rich text in title.tx.rich). */
+function chartTitle(chart: any): string {
+  const title = chart?.title;
+  if (!title) return '';
+  const parts: string[] = [];
+  const walk = (node: any): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { for (const item of node) walk(item); return; }
+    if (node.t !== undefined) {
+      for (const t of asArray(node.t)) {
+        const v = nodeText(t?.v);
+        if (v) parts.push(v);
+      }
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 't') continue;
+      if (value && typeof value === 'object') walk(value);
+    }
+  };
+  walk(title);
+  return parts.join(' ').trim();
+}
+
+const CHART_TYPES = ['barChart', 'lineChart', 'pieChart', 'areaChart', 'scatterChart', 'doughnutChart', 'bar3DChart', 'line3DChart', 'pie3DChart'];
+
+/** Reads series list from a chart-type node, whether it parsed as one node or an array. */
+function chartSeries(chartType: any): any[] {
+  return asArray(chartType?.ser);
+}
+
+/**
+ * Builds the compact plain-text summary that the review model will read in place of the chart frame.
+ * Returns '' when there is nothing worth reporting. Never throws.
+ */
+function summarizeChart(chartSpace: any): string {
+  const chart = chartSpace?.chart;
+  if (!chart) return '';
+  const plotArea = chart.plotArea;
+  if (!plotArea) return '';
+
+  const lines: string[] = [];
+
+  const title = chartTitle(chart);
+  if (title) lines.push(`Chart: ${title}`);
+
+  // Gather all series across every chart type inside the plot area.
+  const seriesList: any[] = [];
+  for (const chartTypeName of CHART_TYPES) {
+    for (const chartType of asArray(plotArea[chartTypeName])) {
+      for (const ser of chartSeries(chartType)) seriesList.push({ chartTypeName, ser });
+    }
+  }
+
+  if (seriesList.length) {
+    const firstSer = seriesList[0].ser;
+    const catValues = seriesCache(firstSer?.cat);
+    if (catValues.length) lines.push(`Categories: ${catValues.join(', ')}`);
+  }
+
+  for (const { chartTypeName, ser } of seriesList) {
+    const name = seriesName(ser?.tx);
+    // Scatter charts carry values under yVal; everything else uses val.
+    const values = seriesCache(chartTypeName === 'scatterChart' ? ser?.yVal : ser?.val);
+    const label = name ? `Series ${name}` : 'Series';
+    lines.push(values.length ? `${label}: ${values.join(', ')}` : label);
+  }
+
+  const axisTitles: string[] = [];
+  for (const axisName of ['catAx', 'valAx']) {
+    for (const axis of asArray(plotArea[axisName])) {
+      const axisTitle = chartTitle({ title: axis?.title });
+      if (axisTitle) axisTitles.push(axisTitle);
+    }
+  }
+  lines.push(axisTitles.length ? `Axis titles: ${axisTitles.join(', ')}` : 'Axis titles: none');
+
+  if (!lines.length) return '';
+  const summary = lines.join('\n');
+  return summary.length > 1500 ? summary.slice(0, 1500) : summary;
 }
 
 @Injectable()
@@ -250,6 +405,10 @@ export class PptxReaderService {
       const spTree = sld?.cSld?.spTree;
       const shapes = parseShapes(spTree);
 
+      if (shapes.some((s) => s.type === 'chart')) {
+        await this.fillChartText(zip, parser, normalizedTarget, shapes);
+      }
+
       const title = shapes.find((s) => s.type === 'title')?.text ?? '';
       const bodyText = shapes.filter((s) => s.type === 'body').map((s) => s.text).filter(Boolean);
       // PowerPoint writes p14:creationId under p:cSld/p:extLst.
@@ -271,6 +430,54 @@ export class PptxReaderService {
     }
 
     return { slides, slideCount: slides.length };
+  }
+
+  /**
+   * For each chart shape on the slide, loads its chart part and writes a compact plain-text
+   * summary into shape.text so the review model can reason about the data. Any failure for a
+   * single chart is swallowed so the chart shape just keeps an empty text.
+   */
+  private async fillChartText(zip: any, parser: any, slideTarget: string, shapes: ShapeInfo[]): Promise<void> {
+    const chartShapes = shapes.filter((s) => s.type === 'chart');
+    if (!chartShapes.length) return;
+
+    const slideDir = posix.join('ppt', posix.dirname(slideTarget));
+    const relsPath = posix.join(slideDir, '_rels', `${posix.basename(slideTarget)}.rels`);
+
+    let relationships: any[];
+    try {
+      const relsXml = await zip.file(relsPath)?.async('string');
+      if (!relsXml) return;
+      relationships = parser.parse(relsXml)?.Relationships?.Relationship ?? [];
+    } catch {
+      return;
+    }
+
+    for (const shape of chartShapes) {
+      try {
+        const relId = shape.chartRelId;
+        if (!relId) continue;
+        const rel = relationships.find((r: any) => r['@_Id'] === relId && String(r['@_Type'] ?? '').endsWith('/chart'));
+        if (!rel) continue;
+        if (rel['@_TargetMode'] === 'External') continue;
+
+        const relTarget = String(rel['@_Target'] ?? '');
+        if (!relTarget) continue;
+        const chartPath = posix.normalize(relTarget.startsWith('/') ? relTarget.slice(1) : posix.join(slideDir, relTarget));
+        if (!chartPath.startsWith('ppt/charts/') || chartPath.includes('..')) continue;
+
+        const chartXml = await zip.file(chartPath)?.async('string');
+        if (!chartXml) continue;
+        if (/<!DOCTYPE|<!ENTITY/i.test(chartXml)) continue;
+
+        const chartDoc = parser.parse(chartXml);
+        const summary = summarizeChart(chartDoc?.chartSpace);
+        if (summary) shape.text = summary;
+      } catch {
+        // Leave text '' for this chart; the rest of the deck still extracts.
+        continue;
+      }
+    }
   }
 
   private async extractNotes(zip: any, parser: any, slideTarget: string): Promise<string> {

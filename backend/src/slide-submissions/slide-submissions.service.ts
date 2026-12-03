@@ -128,9 +128,13 @@ export class SlideSubmissionsService {
     const isOfficeHost =
       normalized.includes('powerpoint.office.com') ||
       normalized.includes('word.office.com');
+    const isGoogleDocsLink =
+      url.hostname === 'docs.google.com' &&
+      url.pathname.startsWith('/document/d/');
 
-    return hasFileExtension || hasOfficeKeyword || isSharePointOfficeLink || isOfficeHost;
+    return hasFileExtension || hasOfficeKeyword || isSharePointOfficeLink || isOfficeHost || isGoogleDocsLink;
   }
+
 
   private async notifyPMsAndLCs(submission: {
     submitter: { id: string; firstName: string | null; lastName: string | null; email: string };
