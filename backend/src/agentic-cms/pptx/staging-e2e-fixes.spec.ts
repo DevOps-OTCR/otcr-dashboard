@@ -310,6 +310,21 @@ describe('PptxReaderService chart text extraction', () => {
     expect(chart).toBeDefined();
     expect(chart!.text as string).toContain('[CONFIDENTIAL]');
   });
+
+  it('withholds a chart slide whose category label is a numeric-entity [CONFIDENTIAL] tier', async () => {
+    const catPts = '<c:ptCount val="1"/><c:pt idx="0"><c:v>&#91;CONFIDENTIAL&#93; tier</c:v></c:pt>';
+    const chartXml = `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea><c:barChart><c:ser><c:tx><c:v>Sales</c:v></c:tx><c:cat><c:strRef><c:strCache>${catPts}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>1</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`;
+    const buffer = await buildChartPptx(chartXml);
+    const deck = await new PptxReaderService().extractDeck(buffer);
+    expect(slideIsWithheld(deck.slides[0])).toBe(true);
+  });
+
+  it('does NOT withhold a chart slide when [HIDDEN] appears only in an XML comment', async () => {
+    const chartXml = CHART_XML.replace('<c:chart>', '<!-- [HIDDEN] --><c:chart>');
+    const buffer = await buildChartPptx(chartXml);
+    const deck = await new PptxReaderService().extractDeck(buffer);
+    expect(slideIsWithheld(deck.slides[0])).toBe(false);
+  });
 });
 
 describe('SlideSubmissionsService.isWordOrPowerPointLink', () => {
