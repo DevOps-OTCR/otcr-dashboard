@@ -323,10 +323,11 @@ function summarizeChart(chartSpace: any): string {
 
   // Categories are read from the first series and indexed by pt @_idx so sparse points keep their slot.
   const categoryByIndex = new Map<number, string>();
-  if (seriesList.length) {
+  let categoryLine = '';
+  const isScatter = seriesList.some((entry) => entry.chartTypeName === 'scatterChart');
+  if (seriesList.length && !isScatter) {
     const firstSer = seriesList[0].ser;
-    const firstChartType = seriesList[0].chartTypeName;
-    const catNode = firstChartType === 'scatterChart' ? (firstSer?.xVal ?? firstSer?.cat) : firstSer?.cat;
+    const catNode = firstSer?.cat;
     const catPoints = indexedPoints(catNode?.strRef?.strCache?.pt ?? catNode?.numRef?.numCache?.pt ?? catNode?.strLit?.pt ?? catNode?.numLit?.pt ?? catNode?.strCache?.pt ?? catNode?.numCache?.pt).slice(0, 200);
     if (catPoints.length) {
       for (const { idx, pt } of catPoints) {
@@ -334,26 +335,57 @@ function summarizeChart(chartSpace: any): string {
         if (s) categoryByIndex.set(idx, s);
       }
       const catIdxOrder = [...categoryByIndex.keys()].sort((a, b) => a - b);
-      lines.push(`Categories: ${catIdxOrder.map((idx) => categoryByIndex.get(idx)).join(', ')}`);
+      categoryLine = `Categories: ${catIdxOrder.map((idx) => categoryByIndex.get(idx)).join(', ')}`;
+      if (categoryLine.length > 600) categoryLine = `${categoryLine.slice(0, 597)}, ...`;
     }
   }
 
   for (const { chartTypeName, ser } of seriesList.slice(0, 20)) {
     const name = seriesName(ser?.tx);
-    // Scatter charts carry values under yVal; everything else uses val. Scatter categories come from xVal.
-    const valueNode = chartTypeName === 'scatterChart' ? ser?.yVal : ser?.val;
-    const valuePoints = indexedPoints(valueNode?.numRef?.numCache?.pt ?? valueNode?.strRef?.strCache?.pt ?? valueNode?.numLit?.pt ?? valueNode?.strLit?.pt ?? valueNode?.numCache?.pt ?? valueNode?.strCache?.pt).slice(0, 200);
     const label = name ? `Series ${name}` : 'Series';
+    if (chartTypeName === 'scatterChart') {
+      // Each scatter series pairs its own xVal and yVal points by idx; no shared categories.
+      const xPoints = indexedPoints(ser?.xVal?.numRef?.numCache?.pt ?? ser?.xVal?.strRef?.strCache?.pt ?? ser?.xVal?.numLit?.pt ?? ser?.xVal?.strLit?.pt ?? ser?.xVal?.numCache?.pt ?? ser?.xVal?.strCache?.pt);
+      const yPoints = indexedPoints(ser?.yVal?.numRef?.numCache?.pt ?? ser?.yVal?.strRef?.strCache?.pt ?? ser?.yVal?.numLit?.pt ?? ser?.yVal?.strLit?.pt ?? ser?.yVal?.numCache?.pt ?? ser?.yVal?.strCache?.pt);
+      const pairIdx = [...new Set([...xPoints.map((p) => p.idx), ...yPoints.map((p) => p.idx)])].sort((a, b) => a - b).slice(0, 200);
+      if (!pairIdx.length) {
+        lines.push(label);
+        continue;
+      }
+      const xByIdx = new Map<number, any>();
+      for (const { idx, pt } of xPoints) xByIdx.set(idx, pt);
+      const yByIdx = new Map<number, any>();
+      for (const { idx, pt } of yPoints) yByIdx.set(idx, pt);
+      const pairs = pairIdx.map((idx) => `(${xByIdx.has(idx) ? nodeText(xByIdx.get(idx)?.v) : ''}, ${yByIdx.has(idx) ? nodeText(yByIdx.get(idx)?.v) : ''})`);
+      lines.push(`${label}: ${pairs.join(', ')}`);
+      continue;
+    }
+    // Non-scatter charts carry values under val; cap by points actually present, not category indexes.
+    const valueNode = ser?.val;
+    const valuePoints = indexedPoints(valueNode?.numRef?.numCache?.pt ?? valueNode?.strRef?.strCache?.pt ?? valueNode?.numLit?.pt ?? valueNode?.strLit?.pt ?? valueNode?.numCache?.pt ?? valueNode?.strCache?.pt).slice(0, 200);
     if (!valuePoints.length) {
       lines.push(label);
       continue;
     }
-    const idxOrder = [...new Set([...categoryByIndex.keys(), ...valuePoints.map((p) => p.idx)])].sort((a, b) => a - b).slice(0, 200);
     const byIdx = new Map<number, any>();
     for (const { idx, pt } of valuePoints) byIdx.set(idx, pt);
+    if (valuePoints.length < categoryByIndex.size) {
+      // Sparse series: print only its own points so values are never lost among many categories.
+      const orderedIdx = valuePoints.map((p) => p.idx).sort((a, b) => a - b).slice(0, 200);
+      const pairs = orderedIdx.map((idx) => {
+        const ptLabel = categoryByIndex.get(idx) ?? String(idx);
+        return `${ptLabel}=${nodeText(byIdx.get(idx)?.v)}`;
+      });
+      lines.push(`${label}: ${pairs.join(', ')}`);
+      continue;
+    }
+    const idxOrder = [...new Set([...categoryByIndex.keys(), ...valuePoints.map((p) => p.idx)])].sort((a, b) => a - b).slice(0, 200);
     const ordered = idxOrder.map((idx) => (byIdx.has(idx) ? nodeText(byIdx.get(idx)?.v) : ''));
     lines.push(`${label}: ${ordered.join(', ')}`);
   }
+
+  // Order: Chart, Series..., Categories, Axis titles — so the cap truncates axis titles first.
+  if (categoryLine) lines.push(categoryLine);
 
   const axisTitles: string[] = [];
   for (const axisName of ['catAx', 'valAx']) {

@@ -207,6 +207,14 @@ describe('slide / title withholding filters', () => {
     expect(slideIsWithheld(slide)).toBe(true);
   });
 
+  it('withholds a title with INTERNAL ONLY split over lines', () => {
+    const slide = makeSlide({
+      title: 'INTERNAL\nONLY\nRoadmap',
+      shapes: [makeShape(2, 'Title', 'title', 'INTERNAL\nONLY\nRoadmap')],
+    });
+    expect(titleIsWithheld(slide)).toBe(true);
+  });
+
   it('does NOT withhold a title that merely starts with Confidentiality', () => {
     const confidentialitySlide: SlideContent = makeSlide({
       title: 'Confidentiality agreement overview',
@@ -273,6 +281,13 @@ describe('PptxReaderService chart text extraction', () => {
     });
     const text = await chartText(xml);
     expect(typeof text).toBe('string');
+  });
+
+  it('keeps a sparse series value whose only pt idx is 240 when there are 250 categories', async () => {
+    const catPts = Array.from({ length: 250 }, (_, i) => `<c:pt idx="${i}"><c:v>Cat ${i}</c:v></c:pt>`).join('');
+    const chartXml = `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea><c:barChart><c:ser><c:tx><c:v>Sales</c:v></c:tx><c:cat><c:strRef><c:strCache>${catPts}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="240"><c:v>777</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`;
+    const text = await chartText(chartXml);
+    expect(text).toContain('777');
   });
 
   it('lists pt values in document order when idx is omitted', async () => {
