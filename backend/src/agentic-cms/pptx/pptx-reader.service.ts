@@ -524,7 +524,8 @@ export class PptxReaderService {
         const chartDoc = parser.parse(chartXml);
         const summary = summarizeChart(chartDoc?.chartSpace);
         const marker = /\[(HIDDEN|CONFIDENTIAL|PROPRIETARY)\]/i;
-        const markerMatch = chartXml.match(marker);
+        const markerScanText = decodeXmlText(chartXml.replace(/<!--[\s\S]*?-->/g, ''));
+        const markerMatch = markerScanText.match(marker);
         if (markerMatch) {
           const tag = `[${markerMatch[1].toUpperCase()}]`;
           shape.text = (summary || '').toLowerCase().includes(tag.toLowerCase())
