@@ -797,10 +797,10 @@ export class ReviewJobsService {
     const withheldDocumentLabels = [...withheldSections].map((name) => `Section ${name}`);
     const withheldDocumentSet = new Set(withheldDocumentLabels);
     const modelSkippedDocument = output.skipped.filter((item) => !withheldDocumentSet.has(item));
-    output.notCheckable = [
+    output.notCheckable = [...new Set([
       ...(output.notCheckable ?? []),
       ...modelSkippedDocument.map((item) => `Model did not review: ${item}`),
-    ];
+    ])];
     output.skipped = withheldDocumentLabels;
 
     review.reviewedDocumentId = docRead.document.documentId;
@@ -895,10 +895,10 @@ export class ReviewJobsService {
     const output = await this.callModel(review, submission, skill, advanced?.text ?? null, fetched, ctx, images);
     const withheldSlideSet = new Set(withheld.withheldLabels);
     const modelSkippedSlides = output.skipped.filter((item) => !withheldSlideSet.has(item));
-    output.notCheckable = [
+    output.notCheckable = [...new Set([
       ...(output.notCheckable ?? []),
       ...modelSkippedSlides.map((item) => `Model did not review: ${item}`),
-    ];
+    ])];
     output.skipped = [...withheld.withheldLabels];
 
     // Drafts have no powerPoint.outcome until a post attempt; store snapshot on deck.

@@ -130,7 +130,7 @@ export class SlideSubmissionsService {
       normalized.includes('word.office.com');
     const isGoogleDocsLink =
       url.hostname === 'docs.google.com' &&
-      url.pathname.startsWith('/document/d/');
+      /^\/document\/(?:u\/\d+\/)?d\/[^/]+/.test(url.pathname);
 
     return hasFileExtension || hasOfficeKeyword || isSharePointOfficeLink || isOfficeHost || isGoogleDocsLink;
   }
