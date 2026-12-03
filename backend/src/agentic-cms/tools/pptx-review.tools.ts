@@ -48,9 +48,11 @@ function titleText(slide: DeckContent['slides'][number]): string | undefined {
 export function titleIsWithheld(slide: DeckContent['slides'][number]): boolean {
   const text = titleText(slide);
   if (!text) return false;
-  const firstLine = text.split('\n').map((line) => line.trim()).find((line) => line.length > 0);
-  if (!firstLine) return false;
-  return TITLE_MARKER_PATTERN.test(firstLine);
+  const lines = text.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
+  if (!lines.length) return false;
+  if (TITLE_MARKER_PATTERN.test(lines[0])) return true;
+  if (lines.length > 1 && TITLE_MARKER_PATTERN.test(`${lines[0]} ${lines[1]}`)) return true;
+  return false;
 }
 
 export function slideIsWithheld(slide: DeckContent['slides'][number]): boolean {
