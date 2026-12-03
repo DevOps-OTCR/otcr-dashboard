@@ -185,6 +185,10 @@ function classifyFormat(fileUrl: string, fileName: string): SubmissionFormat | n
   const lowerName = fileName.toLowerCase();
   const lowerPath = url.pathname.toLowerCase();
   if (lowerName.endsWith('.pptx') || lowerPath.endsWith('.pptx')) return 'slides';
+  const query = url.searchParams.toString().toLowerCase();
+  if (lowerName.endsWith('.doc') || lowerName.endsWith('.docx') || lowerPath.endsWith('.doc') || lowerPath.endsWith('.docx') || lowerPath.includes('/:w:/') || /(?:^|&)file=[^&]*\.docx?(?:&|$)/.test(query)) {
+    return null;
+  }
   if ([...SHAREPOINT_HOSTS].some((base) => host === base || host.endsWith(`.${base}`))) return 'slides';
   return null;
 }
@@ -790,9 +794,14 @@ export class ReviewJobsService {
 
     this.setProgress(review, 3, `Reviewing with ${skill.name}`);
     const output = await this.callModel(review, submission, skill, advanced?.text ?? null, fileData, ctx, []);
-    if (withheldSections.size) {
-      output.skipped = [...new Set([...output.skipped, ...[...withheldSections].map((name) => `Section ${name}`)])];
-    }
+    const withheldDocumentLabels = [...withheldSections].map((name) => `Section ${name}`);
+    const withheldDocumentSet = new Set(withheldDocumentLabels);
+    const modelSkippedDocument = output.skipped.filter((item) => !withheldDocumentSet.has(item));
+    output.notCheckable = [
+      ...(output.notCheckable ?? []),
+      ...modelSkippedDocument.map((item) => `Model did not review: ${item}`),
+    ];
+    output.skipped = withheldDocumentLabels;
 
     review.reviewedDocumentId = docRead.document.documentId;
     review.reviewedTextHash = docRead.document.textHash;
@@ -884,9 +893,13 @@ export class ReviewJobsService {
 
     this.setProgress(review, 3, `Reviewing with ${skill.name}`);
     const output = await this.callModel(review, submission, skill, advanced?.text ?? null, fetched, ctx, images);
-    if (withheld.withheldLabels.length) {
-      output.skipped = [...new Set([...output.skipped, ...withheld.withheldLabels])];
-    }
+    const withheldSlideSet = new Set(withheld.withheldLabels);
+    const modelSkippedSlides = output.skipped.filter((item) => !withheldSlideSet.has(item));
+    output.notCheckable = [
+      ...(output.notCheckable ?? []),
+      ...modelSkippedSlides.map((item) => `Model did not review: ${item}`),
+    ];
+    output.skipped = [...withheld.withheldLabels];
 
     // Drafts have no powerPoint.outcome until a post attempt; store snapshot on deck.
     review.deck = { reviewedETag: etag, inspection, visibleSlides };

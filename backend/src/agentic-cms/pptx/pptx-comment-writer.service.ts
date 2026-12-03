@@ -267,7 +267,7 @@ export class PptxCommentWriterService {
           // A shape moniker needs the shape's creationId; without it, anchor to the slide.
           shapeId: shape?.creationId ? f.shapeId : undefined,
           shapeCreationId: shape?.creationId,
-          text: `[${f.severity}] ${f.comment}`,
+          text: f.comment.startsWith(`[${f.severity}]`) ? f.comment : `[${f.severity}] ${f.comment}`,
           dt,
         };
       });

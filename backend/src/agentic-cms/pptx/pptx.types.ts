@@ -4,6 +4,7 @@ export interface ShapeInfo {
   type: 'title' | 'body' | 'picture' | 'table' | 'chart' | 'other';
   hasCreationId: boolean;
   creationId?: string;
+  chartRelId?: string;
   text: string;
 }
 
