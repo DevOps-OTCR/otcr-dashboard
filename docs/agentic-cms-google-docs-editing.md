@@ -22,7 +22,10 @@ The Doc is found through a CMS submission the caller can already see (`projectId
 `read_google_doc` (existing) returns `document.revisionId`, `document.textHash` and the paragraphs
 with their text. Keep `revisionId`: every edit is based on it.
 
-### Set up the three sections (`setup_google_doc_sections`)
+### Set up the three sections (`GoogleDocEditService.setupSections`)
+
+A service method for your backend feature, not a tool: call it after your own permission check and
+user confirmation.
 
 Input: `projectId`, `deliverableId`, `submissionId`, `titles` (default `Relevant Past Data`,
 `Framework`, `Findings`). On a shared Doc it renames tab 1 and adds the missing tabs, each with a
@@ -150,7 +153,7 @@ A manual edit cannot move text across tabs, which is why tabs, not headings, are
 - `AGENTIC_CMS_ENABLED=false` is the default. The backend checks the flag before reading and again
   immediately before every Google write. With the flag off nothing is read for AI, edited or posted.
 - In OTCR Bot the model cannot write on its own: `edit_google_doc` shows an approval card (file,
-  section, before and after text) and writes only when the user presses Post. The approval is bound
+  section, before and after text) and writes only when the user presses **Make this edit**. The approval is bound
   to the submission and the Doc's `revisionId`; if someone edits the Doc after the card appears, the
   run fails with "Submission changed" and the user reviews again. Neither edit tool is on MCP, which
   has no approval step that the server can enforce (decided for #204).
@@ -190,7 +193,7 @@ Run from `backend/` with `AGENTIC_CMS_ENABLED=true` and a Lumen key in `backend/
    Post. Check the Doc: a normal-text paragraph at the end of the Findings tab with its source.
 4. A consultant edits that paragraph in Google Docs (outside the CMS). The bot's old `revisionId` is
    now stale.
-5. The bot reads again and proposes a `replace` of one quoted phrase; the user presses Post. A write
+5. The bot reads again and proposes a `replace` of one quoted phrase; the user presses **Make this edit**. A write
    based on the old revision is refused with `DOC_CHANGED`.
 6. Re-read the Doc: both edits appear, other tabs are untouched.
 
