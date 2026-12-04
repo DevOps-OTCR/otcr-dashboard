@@ -241,18 +241,17 @@ server-enforced approval step (see [agentic-cms.md](agentic-cms.md#google-docs-e
 `edit_google_doc` is an OTCR Bot tool behind the approval card, and `setupSections` is a service
 method. The contracts below describe those, and the shape MCP would use if approval is added.
 
-### `setup_google_doc_sections`
+### `GoogleDocEditService.setupSections` (service method, not a tool)
 
-Access: as `comment_google_doc`. Writes outside the CMS (`readOnlyHint: false`); needs the bot as
-**Editor**. Inputs: `projectId`, `deliverableId`, `submissionId`, `titles` (1 to 10 strings, default
+Access: as `comment_google_doc`; the calling feature also confirms with the user first. Writes to the
+Google Doc; needs the bot as **Editor**. Inputs: `projectId`, `deliverableId`, `submissionId`, `titles` (1 to 10 strings, default
 `Relevant Past Data`, `Framework`, `Findings`). Renames the first tab and adds any missing tabs, each
 with a Heading 1; titles that already exist are skipped. Output: `documentId`, `revisionId`,
 `sections: [{ title, tabId, headingId, created }]`, in the order requested. The caller stores the map.
 
 ### `edit_google_doc`
 
-Access: as `comment_google_doc`. Annotations: `readOnlyHint: false`, `openWorldHint: true`. The bot
-must be **Editor**. Inputs: `projectId`, `deliverableId`, `submissionId`, `target`
+OTCR Bot only. Access: as `comment_google_doc`. The bot must be **Editor**. Inputs: `projectId`, `deliverableId`, `submissionId`, `target`
 (`{ tabId, headingId?, title? }`), `op` (`append` or `replace`), `text` (1 to 10,000 characters),
 `quote` (required for `replace`: exact text that occurs once in the section, 1 to 2,000 characters),
 `revisionId` (from `read_google_doc.document.revisionId`). Output: `schemaVersion: "1"`, `saved`,
@@ -261,7 +260,7 @@ headingId, title, relocated }`, `paragraph` (as re-read after the write). A `hea
 
 The write carries `requiredRevisionId`, so a Doc changed since `revisionId` is refused and nothing is
 applied. After the write the service reads the Doc again to verify. In OTCR Bot the call shows an
-approval card and writes only after the user presses Post; the approval is bound to the submission
+approval card and writes only after the user presses **Make this edit**; the approval is bound to the submission
 and the Doc's revision. Errors: `DOC_NO_EDIT_ACCESS`, `DOC_CHANGED`, `SECTION_NOT_FOUND`,
 `QUOTE_NOT_FOUND`, `QUOTE_AMBIGUOUS`, `EDIT_TEXT_INVALID` (newline in replace text), plus the review tools' `DOC_*` and `NOT_FOUND_OR_FORBIDDEN`.
 Walkthrough: [agentic-cms-google-docs-editing.md](agentic-cms-google-docs-editing.md).
