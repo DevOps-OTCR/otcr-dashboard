@@ -25,7 +25,10 @@ async function setup(t, payload = { agenticCms: false }, status = 200) {
       state.calls += 1;
       assert.equal(route.request().headers().authorization, 'Bearer synthetic-token');
       const body = state.payload;
-      if (state.hold) await state.hold;
+      if (state.hold) {
+        state.onHold?.(route.request());
+        await state.hold;
+      }
       return route.fulfill({ status: state.status, contentType: 'application/json', body: JSON.stringify(body) });
     }
     return route.fulfill({ contentType: url.pathname === '/bundle.js' ? 'text/javascript' : 'text/html',
@@ -81,17 +84,16 @@ test('a late grant cannot enable a different account', async t => {
   let release;
   state.payload = { agenticCms: true };
   state.hold = new Promise(resolve => { release = resolve; });
-  const pending = page.waitForRequest('**/api/feature-flags');
+  const pending = new Promise(resolve => { state.onHold = resolve; });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await pending;
+  const heldRequest = await pending;
   state.payload = { agenticCms: false };
   state.hold = null;
   const switched = page.waitForResponse('**/api/feature-flags');
   await page.getByRole('button', { name: 'Switch account' }).click();
   await switched;
-  const late = page.waitForResponse('**/api/feature-flags');
   release();
-  await late;
+  assert.deepEqual(await (await heldRequest.response()).json(), { agenticCms: true });
   assert.equal(await page.getByTestId('agentic-feature').count(), 0);
   assert.equal(await page.evaluate(() => window.featureLoads ?? 0), 0);
 });
