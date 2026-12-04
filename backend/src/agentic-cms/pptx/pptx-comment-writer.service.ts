@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { loadPptx } from './pptx-reader.service';
 import { XMLParser } from 'fast-xml-parser';
 import type { DeckContent, Finding } from './pptx.types';
+import { escapeXml, getNextRelId, insertContentTypeOverride, insertRelationship, parseRelationships, supportsPackageRoot } from './pptx-xml';
 
 function readText(node: unknown): string {
   if (typeof node === 'string') return node;
@@ -39,12 +40,6 @@ const BOT_USER_ID = 'otcr-bot';
 const BOT_NAME = 'OTCR Bot';
 const BOT_INITIALS = 'OB';
 const BOT_PROVIDER_ID = '';
-
-function escapeXml(s: string): string {
-  // eslint-disable-next-line no-control-regex -- XML 1.0 forbids these characters.
-  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(s)) throw new Error('Comment contains unsupported XML control characters.');
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-}
 
 function makeParser() {
   return new XMLParser({
@@ -115,47 +110,6 @@ function buildCommentXml(
     cms,
     '</p188:cmLst>',
   ].join('\n');
-}
-
-function parseRelationships(xml: string): any[] {
-  const parser = makeParser();
-  const doc = parser.parse(xml);
-  return doc?.Relationships?.Relationship ?? [];
-}
-
-function getNextRelId(): string {
-  const hex = crypto.randomUUID().replace(/-/g, '').slice(0, 8);
-  return `rOtcr${hex}`;
-}
-
-function insertRelationship(relsXml: string, id: string, type: string, target: string): string {
-  const entry = `  <Relationship Id="${id}" Type="${type}" Target="${target}"/>`;
-  if (relsXml.includes('</Relationships>')) {
-    return relsXml.replace('</Relationships>', `${entry}\n</Relationships>`);
-  }
-  // Self-closing <Relationships .../> — expand it before inserting.
-  if (relsXml.includes('<Relationships')) {
-    return relsXml.replace(/<Relationships([^>]*)\/>/, `<Relationships$1>\n${entry}\n</Relationships>`);
-  }
-  return [
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
-    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
-    entry,
-    '</Relationships>',
-  ].join('\n');
-}
-
-function insertContentTypeOverride(ctXml: string, partName: string, contentType: string): string {
-  const overrides: any[] = makeParser().parse(ctXml)?.Types?.Override ?? [];
-  if (overrides.some((part) => part['@_PartName'] === partName)) return ctXml;
-  const entry = `  <Override PartName="${partName}" ContentType="${contentType}"/>`;
-  return ctXml.replace('</Types>', `${entry}\n</Types>`);
-}
-
-function supportsPackageRoot(xml: string, name: string, namespace: string): boolean {
-  const doc = new XMLParser({ ignoreAttributes: false, ignoreDeclaration: true, processEntities: false }).parse(xml);
-  return Object.keys(doc).length === 1 && doc[name]?.['@_xmlns'] === namespace &&
-    (xml.includes(`</${name}>`) || (name === 'Relationships' && /<Relationships\b[^>]*\/>/.test(xml)));
 }
 
 // Our writer names parts modernComment_<sldId>.xml; PowerPoint renames them on save to

@@ -1,4 +1,4 @@
-import { titleIsWithheld, slideIsWithheld } from '../tools/pptx-review.tools';
+import { titleIsWithheld, slideIsWithheld } from './pptx-withheld';
 import { PptxReaderService } from './pptx-reader.service';
 import { SlideSubmissionsService } from '../../slide-submissions/slide-submissions.service';
 import type { DeckContent, SlideContent, ShapeInfo } from './pptx.types';

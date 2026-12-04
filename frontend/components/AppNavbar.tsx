@@ -55,7 +55,8 @@ export type AppNavPath =
   | '/when2meet'
   | '/alumni-database'
   | '/people'
-  | '/settings/slack';
+  | '/settings/slack'
+  | '/agentic-cms';
 
 export interface AppNavbarProps {
   role: AppRole;
@@ -459,6 +460,8 @@ export function PersistentNavbar({ role, currentPath = '/dashboard', unreadNotif
               </Link>
             );
           })}
+          {/* Filled by the Agentic CMS feature only when the backend enables it for this account. */}
+          <span id="agentic-cms-nav" style={{ display: 'contents' }} />
         </nav>
       </div>
     </header>

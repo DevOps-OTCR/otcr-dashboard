@@ -1,4 +1,6 @@
-import { Body, Controller, ForbiddenException, NotFoundException, Post, Res } from '@nestjs/common';
+import { researchChatContext } from '../research/research-chat.tool';
+import { parseResearch } from '../research/research.schemas';
+import { BadRequestException, Body, Controller, ForbiddenException, NotFoundException, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { GetUser } from '../../common/get-user.decorator';
 import { ProjectsService } from '../../projects/projects.service';
@@ -22,9 +24,15 @@ export class ChatController {
 // POST /agentic-cms/chat — streams AgentEvents as Server-Sent Events.
   @Post()
   async chat(@Body() dto: ChatDto, @GetUser() user: CmsReader, @Res() res: Response) {
+    const research = dto.research === undefined ? undefined : parseResearch(researchChatContext, dto.research);
+    if (research && dto.approvalId) throw new BadRequestException('Research edits and document approvals are separate requests.');
+    if (research && dto.deliverableId && research.deliverableId !== dto.deliverableId) {
+      throw new BadRequestException('Research and selected deliverable must match.');
+    }
     await this.projects.assertProjectAccess(dto.projectId, user);
     if (dto.sprintId) await this.assertSprintVisible(dto.projectId, dto.sprintId, user);
-    if (dto.deliverableId) await this.access.assertDeliverableAccess(user, dto.projectId, dto.deliverableId);
+    const deliverableId = research?.deliverableId ?? dto.deliverableId;
+    if (deliverableId) await this.access.assertDeliverableAccess(user, dto.projectId, deliverableId);
 
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -43,7 +51,7 @@ export class ChatController {
 
     try {
       await this.agent.run(
-        { user, projectId: dto.projectId, sprintId: dto.sprintId, conversationId: dto.conversationId, deliverableId: dto.deliverableId, approvalId: dto.approvalId, message: dto.message, signal: abort.signal },
+        { user, projectId: dto.projectId, sprintId: dto.sprintId, conversationId: dto.conversationId, deliverableId, approvalId: dto.approvalId, message: dto.message, research, signal: abort.signal },
         send,
       );
     } catch (err) {

@@ -16,7 +16,7 @@ const tool = (over: Partial<AgentTool<typeof echoInput>> = {}): AgentTool<typeof
 // The constructor only collects tools; build one around arbitrary test tools.
 const approvals = new WriteApprovals();
 const registryWith = (...tools: AgentTool[]) => {
-  const registry = new ToolRegistry({} as never, {} as never, { tools: [] } as never, { tools: [] } as never, { tools: [] } as never, approvals);
+  const registry = new ToolRegistry({} as never, {} as never, { tools: [] } as never, { tools: [] } as never, { tools: [] } as never, { tools: [] } as never, { tools: [] } as never, approvals);
   (registry as unknown as { tools: AgentTool[] }).tools = tools;
   return registry;
 };
@@ -224,7 +224,7 @@ describe('ToolRegistry', () => {
       expect(events[1]).not.toHaveProperty('binding');
       expect(events[1]).not.toHaveProperty('target.binding');
       expect(JSON.stringify(events)).not.toContain('file-1');
-      expect(events[2]).toMatchObject({ ok: true, note: 'Waiting for your approval' });
+      expect(events[2]).toMatchObject({ ok: true, note: 'Waiting for your approval', awaitingApproval: true });
       expect(content).toContain('Not posted.');
       const id = (events[1] as { id: string }).id;
       expect(content).not.toContain(id); // the model never sees the approval id
@@ -272,6 +272,17 @@ describe('ToolRegistry', () => {
       expect(events[events.length - 1]).toMatchObject({ type: 'tool_end', ok: false, note: 'Submission changed' });
     });
 
+    it('uses edit wording, not comment wording, for a tool that changes a section', async () => {
+      const editing = writeTool({ prepareApproval: async () => ({ ...target, section: 'Slide 1', binding }) });
+      const proposed = await exec(registryWith(editing), 'post_it', { text: 'hello' });
+      expect(proposed.content).toContain('Make this edit');
+      expect(proposed.content).not.toContain('Not posted');
+      binding = 'file-2';
+      const refused = await exec(registryWith(editing), 'post_it', { text: 'hello' }, approvedCtx('c1', 'file-1'));
+      expect(refused.content).toContain('Nothing was changed');
+      expect(writes).toEqual([]);
+    });
+
     it('does not write when the user lost permission after approving', async () => {
       const refused = jest.fn(async () => { throw new ToolFailure('CMS record unavailable', 'No permission.'); });
       const { events } = await exec(registryWith(writeTool({ prepareApproval: refused })), 'post_it', { text: 'hello' }, approvedCtx());
@@ -281,7 +292,7 @@ describe('ToolRegistry', () => {
 
     it('refuses to build a registry with a write tool that cannot name its file', () => {
       const bad = writeTool({ prepareApproval: undefined });
-      expect(() => new ToolRegistry({} as never, {} as never, { tools: [] } as never, { tools: [bad] } as never, { tools: [] } as never, approvals)).toThrow(/prepareApproval/);
+      expect(() => new ToolRegistry({} as never, {} as never, { tools: [] } as never, { tools: [bad] } as never, { tools: [] } as never, { tools: [] } as never, { tools: [] } as never, approvals)).toThrow(/prepareApproval/);
     });
 
     it('does not gate tools that do not write', async () => {

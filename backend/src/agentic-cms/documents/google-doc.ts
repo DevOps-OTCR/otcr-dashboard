@@ -37,7 +37,7 @@ export function parseGoogleDocLink(raw: string): { documentId: string; tabId: st
   return { documentId: match[1], tabId: tab && /^t\.[\w.-]+$/.test(tab) ? tab : null };
 }
 
-interface TabNode {
+export interface TabNode {
   tabProperties?: { tabId?: string; title?: string };
   documentTab?: { body?: { content?: StructuralElement[] }; footnotes?: Record<string, { content?: StructuralElement[] }> };
   childTabs?: TabNode[];
@@ -52,12 +52,12 @@ interface ParagraphElement {
   columnBreak?: unknown;
   horizontalRule?: unknown;
 }
-interface StructuralElement {
+export interface StructuralElement {
   startIndex?: number;
   endIndex?: number;
   paragraph?: {
     elements?: ParagraphElement[];
-    paragraphStyle?: { namedStyleType?: string };
+    paragraphStyle?: { namedStyleType?: string; headingId?: string };
   };
   table?: { tableRows?: { tableCells?: { content?: StructuralElement[] }[] }[] };
   tableOfContents?: { content?: StructuralElement[] };
@@ -89,6 +89,18 @@ export interface DocExtras {
   tableOfContents: string[] | null;
   /** Images, drawings, equations, chips and other non-text elements. Not footnote references or breaks. */
   objectsNotRead: number;
+  /**
+   * Where each section starts, for editing: one entry per run of paragraphs sharing a tab and nearest
+   * heading. `section` equals the paragraphs' section label; tabId/headingId are what edits target.
+   */
+  sections?: DocSection[];
+}
+export interface DocSection {
+  section: string | null;
+  tabId: string | null;
+  headingId: string | null;
+  /** n of the run's first paragraph (the heading itself, when there is one). */
+  firstParagraph: number;
 }
 
 const MAX_LINK_CHARS = 500;
@@ -152,7 +164,8 @@ function readDocument(doc: GoogleDocument): { paragraphs: DocParagraph[]; extras
   if (!tabs.length) tabs.push({ tabId: null, title: null, content: doc.body?.content ?? [], footnotes: doc.footnotes ?? {} });
 
   const out: DocParagraph[] = [];
-  const extras: DocExtras = { refs: new Map(), footnotes: [], unresolvedFootnotes: 0, tableOfContents: null, objectsNotRead: 0 };
+  const extras: DocExtras = { refs: new Map(), footnotes: [], unresolvedFootnotes: 0, tableOfContents: null, objectsNotRead: 0, sections: [] };
+  const sections = extras.sections as DocSection[];
   const cited = new Set<string>();
 
   /** Plain text of a footnote or contents-table body: paragraphs joined by newlines, tables flattened. */
@@ -174,6 +187,7 @@ function readDocument(doc: GoogleDocument): { paragraphs: DocParagraph[]; extras
 
   for (const tab of tabs) {
     let heading: string | null = null;
+    let headingId: string | null = null;
     const prefix = tabs.length > 1 && tab.title ? `${tab.title} › ` : '';
     const walk = (elements: StructuralElement[]) => {
       for (const el of elements) {
@@ -193,9 +207,17 @@ function readDocument(doc: GoogleDocument): { paragraphs: DocParagraph[]; extras
         extras.objectsNotRead += objects;
         const style = el.paragraph.paragraphStyle?.namedStyleType ?? '';
         const clean = text.replace(/\n$/, '');
-        if (/^(HEADING_\d|TITLE)$/.test(style) && clean.trim()) heading = clean.trim();
+        if (/^(HEADING_\d|TITLE)$/.test(style) && clean.trim()) {
+          heading = clean.trim();
+          headingId = el.paragraph.paragraphStyle?.headingId ?? null;
+        }
         const n = out.length + 1;
-        out.push({ n, tabId: tab.tabId, section: heading ? prefix + heading : prefix.replace(/ › $/, '') || null, text: clean, startIndex: parts[0].startIndex });
+        const section = heading ? prefix + heading : prefix.replace(/ › $/, '') || null;
+        out.push({ n, tabId: tab.tabId, section, text: clean, startIndex: parts[0].startIndex });
+        const last = sections[sections.length - 1];
+        if (!last || last.tabId !== tab.tabId || last.headingId !== headingId || last.section !== section) {
+          sections.push({ section, tabId: tab.tabId, headingId, firstParagraph: n });
+        }
 
         const numbers: string[] = [];
         for (const part of parts) {

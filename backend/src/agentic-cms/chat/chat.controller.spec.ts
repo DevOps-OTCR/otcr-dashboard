@@ -15,7 +15,9 @@ import { TavilySearchClient } from '../search/tavily-search.client';
 import { SkillLibrary } from '../skills/skill-library';
 import { CmsReadService } from '../reads/cms-read.service';
 import { CmsReadTools } from '../tools/cms-read.tools';
+import { GoogleDocEditTools } from '../tools/google-doc-edit.tools';
 import { GoogleDocTools } from '../tools/google-doc.tools';
+import { PptxEditTools } from '../tools/pptx-edit.tools';
 import { PptxReviewTools } from '../tools/pptx-review.tools';
 import { LoadSkillTool } from '../tools/load-skill.tool';
 import { ToolRegistry } from '../tools/tool-registry';
@@ -73,7 +75,9 @@ describe('POST /agentic-cms/chat', () => {
         LoadSkillTool,
         CmsReadTools,
         { provide: GoogleDocTools, useValue: { tools: [] } },
+        { provide: GoogleDocEditTools, useValue: { tools: [] } },
         { provide: PptxReviewTools, useValue: { tools: [] } },
+        { provide: PptxEditTools, useValue: { tools: [] } },
         { provide: CmsReadService, useValue: {} },
         { provide: CmsReadAccessService, useValue: access },
         TavilySearchClient,
@@ -243,4 +247,25 @@ describe('POST /agentic-cms/chat', () => {
       expect(model.stream).toHaveBeenCalledTimes(1);
     });
   });
+  it('validates selected research context before streaming and blocks it when the feature is off', async () => {
+    const research = { deliverableId: 'd1', expectedVersion: 1, editingBlocked: false };
+    settings.AGENTIC_CMS_ENABLED = 'false';
+    expect((await chat({ projectId: 'p1', message: 'Shorten research', research })).status).toBe(404);
+    expect(model.stream).not.toHaveBeenCalled();
+    settings.AGENTIC_CMS_ENABLED = 'true';
+    for (const invalid of [{ ...research, authorId: 'forged' }, { ...research, expectedVersion: -1 }, { ...research, deliverableId: '' }]) {
+      expect((await chat({ projectId: 'p1', message: 'Shorten research', research: invalid })).status).toBe(400);
+    }
+    expect(model.stream).not.toHaveBeenCalled();
+    expect((await chat({ projectId: 'p1', message: 'Discuss research', research })).status).toBe(200);
+  });
+
+  it('rejects mismatched research/document targets and mixed approval requests before model calls', async () => {
+    const research = { deliverableId: 'd1', expectedVersion: 1, editingBlocked: false };
+    expect((await chat({ projectId: 'p1', message: 'Edit research', deliverableId: 'd2', research })).status).toBe(400);
+    expect((await chat({ projectId: 'p1', message: 'Edit research', approvalId: '00000000-0000-4000-8000-000000000001', research })).status).toBe(400);
+    expect((await chat({ projectId: 'p1', message: 'Edit research', research: { ...research, deliverableId: 'other-project' } })).status).toBe(404);
+    expect(model.stream).not.toHaveBeenCalled();
+  });
+
 });

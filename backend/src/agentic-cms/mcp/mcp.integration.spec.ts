@@ -162,9 +162,21 @@ integration('MCP client -> Nest endpoint -> migrated PostgreSQL', () => {
     expect(result.tools.find(tool => tool.name === 'get_deliverable').description).toContain('deliverableId');
   });
 
+  // Decision for #204: MCP has no CMS approval step, so Google Docs edits stay on OTCR Bot's approval card.
+  it('does not offer the Google Docs edit tools, and refuses calls to them', async () => {
+    const client = await connect();
+    const names = (await client.listTools()).tools.map(tool => tool.name);
+    expect(names).not.toContain('edit_google_doc');
+    expect(names).not.toContain('setup_google_doc_sections');
+    for (const name of ['edit_google_doc', 'setup_google_doc_sections']) {
+      const outcome = await client.callTool({ name, arguments: { projectId: 'project' } }).then(result => result, error => error);
+      expect(outcome instanceof Error || (outcome as { isError?: boolean }).isError).toBe(true);
+    }
+  });
+
   it('also accepts the legacy initialize handshake through stateless HTTP', async () => {
     const client = await connect('reader', false);
-    expect((await client.listTools()).tools).toHaveLength(7); // five CMS reads plus the two Google Doc tools
+    expect((await client.listTools()).tools).toHaveLength(7); // five CMS reads plus read_google_doc and comment_google_doc
     const output = schemas.getDeliverableOutput.parse(await call(client, 'get_deliverable', { projectId: 'project', deliverableId: 'd1' }));
     expect(output.deliverableId).toBe('d1');
   });

@@ -35,7 +35,7 @@ for (const pagePath of ['/agentic-cms', '/agentic-cms/']) {
   test(`with the feature enabled, ${pagePath} opens the AI Review tab and its queue`, async t => {
     const page = await open(t, `${pagePath}?role=PM&reviewDemo=1&tab=review`);
     await page.getByRole('heading', { name: 'Agentic CMS' }).waitFor();
-    assert.equal(await page.getByRole('tab').count(), 3);
+    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['Project Context', 'Client Call Notes', 'Research', 'Documents', 'AI Review']);
     assert.equal(await page.getByRole('tab', { name: 'AI Review' }).getAttribute('aria-selected'), 'true');
     await page.getByRole('heading', { name: 'AI review' }).waitFor();
     await page.getByRole('list', { name: 'Submissions' }).getByRole('listitem').first().waitFor();

@@ -40,6 +40,8 @@ export type ApprovalTarget = {
   submittedAt: string;
   /** First 12 hex characters of the reviewed document or deck hash. */
   snapshot: string;
+  /** Section the write will change, resolved on the server (edits only); never the model's own label. */
+  section?: string;
   /** Server-only identity of the resolved file. Stored with the approval and rechecked when posting; never sent to the browser or the model. */
   binding: string;
 };
@@ -76,7 +78,8 @@ export interface AgentTool<Input extends z.ZodType = z.ZodType> {
   readonly requiresApproval?: boolean;
   /**
    * Permission checks that should fail before the user is shown an approval button, and the
-   * CMS file the approval is about. Reads the CMS database only: no outside calls, no writes.
+   * CMS file the approval is about. Never writes. Comment tools read only the CMS database; edit
+   * tools also read the file, to check the edit still fits it.
    * Required with requiresApproval. Runs again when the approved call runs, and the write is
    * refused if the binding no longer matches.
    */

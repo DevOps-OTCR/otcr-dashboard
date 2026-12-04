@@ -33,6 +33,15 @@ export interface InsertCommentResult {
   raw: unknown;
 }
 
+export interface BatchUpdateResult {
+  /** One reply per request, in order (empty objects for requests with no reply). */
+  replies: unknown[];
+  /** Revision after the batch; use it for the next guarded write. */
+  nextRevisionId: string | null;
+  commentUpdateState?: string;
+  raw: unknown;
+}
+
 @Injectable()
 export class GoogleDocsClient {
   private token: { value: string; expiresAt: number } | null = null;
@@ -62,30 +71,47 @@ export class GoogleDocsClient {
   ): Promise<InsertCommentResult> {
     const range: Record<string, unknown> = { startIndex: comment.startIndex, endIndex: comment.endIndex };
     if (comment.tabId) range.tabId = comment.tabId;
-    const body: Record<string, unknown> = { requests: [{ insertComment: { content: comment.content, range } }] };
-    if (requiredRevisionId) body.writeControl = { requiredRevisionId };
     // Shape confirmed by the spike (2026-11-13).
-    type Response = {
-      replies?: { insertComment?: { commentThread?: { commentId?: string; plainTextQuote?: string } } }[];
-      writeControl?: { requiredRevisionId?: string };
-      commentUpdateState?: string;
-    };
-    const raw = await this.request<Response>(
-      `${API}/${encodeURIComponent(documentId)}:batchUpdate`,
-      { method: 'POST', body: JSON.stringify(body), signal },
-      true,
-    );
+    type Reply = { insertComment?: { commentThread?: { commentId?: string; plainTextQuote?: string } } };
+    const raw = await this.batchUpdate(documentId, [{ insertComment: { content: comment.content, range } }], requiredRevisionId, signal);
     if (raw.commentUpdateState && raw.commentUpdateState !== 'ALL_SAVED') {
       throw new GoogleDocsError('uncertain', 200, `Comment not confirmed saved: ${raw.commentUpdateState}`);
     }
-    const thread = raw.replies?.[0]?.insertComment?.commentThread;
+    const thread = (raw.replies[0] as Reply | undefined)?.insertComment?.commentThread;
     if (typeof thread?.commentId !== 'string' || !thread.commentId.trim()) {
       throw new GoogleDocsError('uncertain', 200, 'Comment save returned no comment ID.');
     }
     return {
       commentId: thread?.commentId ?? null,
       anchoredText: thread?.plainTextQuote ?? null,
+      nextRevisionId: raw.nextRevisionId,
+      raw: raw.raw,
+    };
+  }
+
+  /**
+   * Applies Docs API requests in one atomic batch. With `requiredRevisionId`, Google rejects the whole batch
+   * (`revision_mismatch`) if the document changed since that revision. A 408/5xx is `uncertain`: the batch
+   * may have been applied. A 403 is `forbidden`: for a document the bot could read, the bot lacks edit access.
+   */
+  async batchUpdate(
+    documentId: string,
+    requests: object[],
+    requiredRevisionId: string | null,
+    signal?: AbortSignal,
+  ): Promise<BatchUpdateResult> {
+    const body: Record<string, unknown> = { requests };
+    if (requiredRevisionId) body.writeControl = { requiredRevisionId };
+    type Response = { replies?: unknown[]; writeControl?: { requiredRevisionId?: string }; commentUpdateState?: string };
+    const raw = await this.request<Response>(
+      `${API}/${encodeURIComponent(documentId)}:batchUpdate`,
+      { method: 'POST', body: JSON.stringify(body), signal },
+      true,
+    );
+    return {
+      replies: raw.replies ?? [],
       nextRevisionId: raw.writeControl?.requiredRevisionId ?? null,
+      commentUpdateState: raw.commentUpdateState,
       raw,
     };
   }

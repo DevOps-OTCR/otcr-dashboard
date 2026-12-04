@@ -29,6 +29,48 @@ describe('Microsoft Graph trust boundaries', () => {
     expect((await graph.resolveLink('https://tenant.sharepoint.com/deck')).eTag).toBe(ref.eTag);
   });
 
+  describe('preview links', () => {
+    const SECRET = 'https://tenant.sharepoint.com/_layouts/15/embed.aspx?access_token=synthetic-secret';
+    const answer = (body: unknown, status = 200) => { token(); fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status })); };
+
+    it('asks Graph for a view-only link to the exact file', async () => {
+      answer({ getUrl: SECRET });
+      expect(await graph.createPreviewLink(ref)).toBe(SECRET);
+      expect(fetchMock.mock.calls[1][0]).toBe('https://graph.microsoft.com/v1.0/drives/drive/items/item/preview');
+      expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'POST', body: '{}', redirect: 'error' });
+    });
+
+    it.each(['https://evil.test/embed', 'https://sharepoint.com.evil.test/x', 'http://tenant.sharepoint.com/x', 'https://u@tenant.sharepoint.com/x',
+      'https://tenant.sharepoint.com:8443/x', 'javascript:alert(1)', '', undefined])('refuses to hand over %s', async (getUrl) => {
+      answer({ getUrl });
+      await expect(graph.createPreviewLink(ref)).rejects.toThrow('unexpected preview link');
+    });
+
+    it.each([[401, 'AUTH_FAILED'], [403, 'FORBIDDEN'], [404, 'NOT_FOUND'], [500, 'UNKNOWN']])('maps HTTP %i without including the response', async (status, code) => {
+      answer({ error: { message: SECRET } }, status);
+      const error = await graph.createPreviewLink(ref).catch((reason) => reason);
+      expect(error).toMatchObject({ code });
+      expect(`${error.message} ${error.stack}`).not.toContain('synthetic-secret');
+    });
+
+    it('sends nothing after the request is cancelled', async () => {
+      token();
+      const controller = new AbortController();
+      controller.abort();
+      await expect(graph.createPreviewLink(ref, controller.signal)).rejects.toThrow();
+      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/preview'))).toBe(false);
+    });
+  });
+
+  it('reads the current version of the same file, not of whatever the link points to now', async () => {
+    token();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ eTag: '"opaque,8"' })));
+    expect(await graph.currentETag(ref)).toBe('"opaque,8"');
+    expect(fetchMock.mock.calls[1][0]).toBe('https://graph.microsoft.com/v1.0/drives/drive/items/item?$select=eTag');
+    fetchMock.mockResolvedValueOnce(new Response('{}'));
+    await expect(graph.currentETag(ref)).rejects.toThrow('incomplete file reference');
+  });
+
   it.each(['', '*', '"different"'])('rejects invalid write precondition %s without an upload', async (etag) => {
     expect((await graph.uploadPptx(ref, Buffer.from('pptx'), etag)).status).toBe(412);
     expect(fetchMock).not.toHaveBeenCalled();
