@@ -5,6 +5,15 @@ import { XMLParser } from 'fast-xml-parser';
 import type { DeckContent, Finding } from './pptx.types';
 import { escapeXml, getNextRelId, insertContentTypeOverride, insertRelationship, parseRelationships, supportsPackageRoot } from './pptx-xml';
 
+function readText(node: unknown): string {
+  if (typeof node === 'string') return node;
+  if (node && typeof node === 'object') {
+    const text = (node as Record<string, unknown>)['#text'];
+    if (typeof text === 'string') return text;
+  }
+  return '';
+}
+
 // cmLst/cm root and commentRel in slide extLst both use the 2018/8/main namespace.
 // Source: [MS-PPTX] CT_Comment target namespace.
 const NS_P188 = 'http://schemas.microsoft.com/office/powerpoint/2018/8/main';
@@ -221,7 +230,7 @@ export class PptxCommentWriterService {
           // A shape moniker needs the shape's creationId; without it, anchor to the slide.
           shapeId: shape?.creationId ? f.shapeId : undefined,
           shapeCreationId: shape?.creationId,
-          text: `[${f.severity}] ${f.comment}`,
+          text: f.comment.startsWith(`[${f.severity}]`) ? f.comment : `[${f.severity}] ${f.comment}`,
           dt,
         };
       });
@@ -310,12 +319,15 @@ export class PptxCommentWriterService {
       }
       // Match both text and shape anchor; identical wording can legitimately target two shapes.
       const entries = makeParser().parse(existing)?.cmLst?.cm ?? [];
+      // Collapse repeated leading severity tags to the first only (e.g. '[BLOCKING] [BLOCKING] X' -> '[BLOCKING] X');
+      // distinct tags like '[MINOR] X' are kept intact so they match only their own text.
+      const normalizeSeverity = (text: string): string => text.replace(/^\[((?:BLOCKING|MATERIAL|MINOR))\](?:\s*\[\1\])+/i, '[$1]');
       const seen = new Set(entries.map((entry: any) => JSON.stringify([
         // deMkLst/spMk@id is the correct anchor; sldMkLst/spMk@spId matches comments from older builds.
-        entry.txBody?.p?.r?.t ?? '', String(entry.deMkLst?.spMk?.['@_id'] ?? entry.sldMkLst?.spMk?.['@_spId'] ?? ''),
+        normalizeSeverity(readText(entry.txBody?.p?.r?.t)), String(entry.deMkLst?.spMk?.['@_id'] ?? entry.sldMkLst?.spMk?.['@_spId'] ?? ''),
       ])));
       const fresh = comments.filter((comment) => {
-        const key = JSON.stringify([escapeXml(comment.text), comment.shapeId ?? '']);
+        const key = JSON.stringify([normalizeSeverity(escapeXml(comment.text)), comment.shapeId ?? '']);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;

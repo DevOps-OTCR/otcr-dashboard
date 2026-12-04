@@ -29,7 +29,11 @@ export class SlideSubmissionsController {
     if (!raw) {
       throw new UnauthorizedException('No user identifier in authorization');
     }
-    const email = raw.includes('@') ? raw : await getVerifiedUser(raw);
+    const email = raw.includes('@')
+      ? raw
+      : await getVerifiedUser(raw).catch(() => {
+          throw new UnauthorizedException('Invalid or expired token');
+        });
 
     const user = await this.authService.getUserByEmail(email);
     if (!user) {
@@ -38,6 +42,7 @@ export class SlideSubmissionsController {
 
     return user;
   }
+
 
   @Post()
   async submit(

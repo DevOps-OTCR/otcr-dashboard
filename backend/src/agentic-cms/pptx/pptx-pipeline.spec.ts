@@ -314,6 +314,22 @@ describe('PptxCommentWriterService', () => {
     expect(matches).toHaveLength(1);
   });
 
+  it('still posts a BLOCKING comment when the same text exists as MINOR', async () => {
+    const buf = await buildPptx([{ title: 'Slide', body: [] }]);
+    const deck = await reader.extractDeck(buf);
+
+    const { buffer: once } = await writer.writeComments(buf, [{ slideIndex: 1, severity: 'MINOR', comment: 'Fix this' }], deck);
+    const deckAfterFirst = await reader.extractDeck(once);
+    const { buffer: twice, commentCount } = await writer.writeComments(once, [{ slideIndex: 1, severity: 'BLOCKING', comment: 'Fix this' }], deckAfterFirst);
+
+    expect(commentCount).toBe(1);
+    const zip = await (JSZip as any).loadAsync(twice);
+    const commentPaths: string[] = Object.keys((zip as any).files).filter((f: string) => f.startsWith('ppt/comments/') && f.endsWith('.xml'));
+    const xml: string = await zip.file(commentPaths[0]).async('string');
+    expect(xml).toContain('[BLOCKING] Fix this');
+    expect(xml).toContain('[MINOR] Fix this');
+  });
+
   it('adds the authors entry and presentation relationship on the first comment write', async () => {
     const buf = await buildPptx([{ title: 'Fresh', body: [] }]);
     const deck = await reader.extractDeck(buf);

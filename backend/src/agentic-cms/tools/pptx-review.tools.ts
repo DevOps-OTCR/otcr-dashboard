@@ -223,7 +223,10 @@ export class PptxReviewTools {
       },
       describeForApproval: ({ findings }: { findings: Finding[] }) => ({
         summary: `Post ${findings.length} comment${findings.length === 1 ? '' : 's'} to the PowerPoint`,
-        items: findings.map((finding) => ({ where: `Slide ${finding.slideIndex}`, text: `[${finding.severity}] ${finding.comment}` })),
+        items: findings.map((finding) => ({
+          where: `Slide ${finding.slideIndex}`,
+          text: finding.comment.startsWith(`[${finding.severity}]`) ? finding.comment : `[${finding.severity}] ${finding.comment}`,
+        })),
       }),
       label: () => 'Posting PowerPoint review comments',
       run: (input: CommentInput, ctx) => this.submissions.safe(async () => {
