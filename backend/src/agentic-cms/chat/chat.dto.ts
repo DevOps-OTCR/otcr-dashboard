@@ -1,4 +1,4 @@
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class ChatDto {
   @IsString()
@@ -11,6 +11,21 @@ export class ChatDto {
   @IsOptional()
   @IsString()
   conversationId?: string;
+
+  @IsOptional()
+  @IsObject()
+  research?: unknown;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  @Matches(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u)
+  deliverableId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  approvalId?: string;
 
   @IsString()
   @MinLength(1)

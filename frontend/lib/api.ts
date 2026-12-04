@@ -12,8 +12,8 @@ export const api = axios.create({
   },
 });
 
-// Writes that do not change dashboard data, such as the sign-in profile sync.
-const nonDataWrites = ['/auth/sync-user', '/notifications/bell-mirror'];
+// Writes that do not change dashboard data, such as the sign-in profile sync or creating a preview link.
+const nonDataWrites = ['/auth/sync-user', '/notifications/bell-mirror', '/agentic-cms/pptx/preview'];
 
 // A successful write can change data shown on another tab.
 api.interceptors.response.use((response) => {
