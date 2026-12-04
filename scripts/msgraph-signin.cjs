@@ -8,7 +8,7 @@
  *
  * Requires MSGRAPH_CLIENT_ID and MSGRAPH_TENANT_ID in backend/.env (or env vars).
  * The app registration needs:
- *   - Delegated permissions: Files.ReadWrite, offline_access
+ *   - Delegated permissions: Files.ReadWrite.All, offline_access
  *   - Mobile/desktop redirect URI: https://login.microsoftonline.com/common/oauth2/nativeclient
  */
 'use strict';
@@ -50,7 +50,7 @@ if (!clientId || !tenantId) {
   process.exit(1);
 }
 
-const SCOPE = 'https://graph.microsoft.com/Files.ReadWrite offline_access';
+const SCOPE = 'https://graph.microsoft.com/Files.ReadWrite.All offline_access';
 
 async function post(url, params) {
   return new Promise((resolve, reject) => {

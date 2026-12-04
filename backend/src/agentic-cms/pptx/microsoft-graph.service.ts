@@ -237,7 +237,7 @@ export class MicrosoftGraphService {
         grant_type: 'refresh_token',
         client_id: clientId,
         refresh_token: refreshToken,
-        scope: 'https://graph.microsoft.com/Files.ReadWrite offline_access',
+        scope: 'https://graph.microsoft.com/Files.ReadWrite.All offline_access',
       }),
     });
     if (!res.ok) {
