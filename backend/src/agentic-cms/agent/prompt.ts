@@ -7,6 +7,7 @@ export type PromptInput = {
   projectId: string;
   sprintId?: string;
   deliverableId?: string;
+  submissionId?: string;
   today: string;
   /** Names of the tools available this turn. */
   tools?: string[];
@@ -81,7 +82,7 @@ export function buildSystemPrompt(input: PromptInput): string {
     - User role: ${input.user.role}
     - Project ID: ${input.projectId}
     - Workstream (sprint) ID: ${input.sprintId ?? 'none selected'}
-    - Deliverable ID: ${input.deliverableId ? JSON.stringify(input.deliverableId) : 'none — if you need deliverable data, call list_deliverables or get_workstream to discover a valid deliverableId before calling get_deliverable'}
+    ${input.submissionId ? `- The user selected submission ${JSON.stringify(input.submissionId)} in Documents. Use this exact submission ID and the selected deliverable for all file operations.\n    ` : ''}- Deliverable ID: ${input.deliverableId ? JSON.stringify(input.deliverableId) : 'none — if you need deliverable data, call list_deliverables or get_workstream to discover a valid deliverableId before calling get_deliverable'}
     - Today: ${input.today}
 
     How to work:

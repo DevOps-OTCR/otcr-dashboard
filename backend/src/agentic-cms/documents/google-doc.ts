@@ -14,6 +14,8 @@ export interface DocParagraph {
   text: string;
   /** Document index of text[0] (UTF-16, as the Docs API counts). */
   startIndex: number;
+  /** Map flattened text back to its source when adjacent runs have a gap. */
+  ranges?: { from: number; to: number; startIndex: number }[];
 }
 
 export type QuoteMatch =
@@ -213,7 +215,23 @@ function readDocument(doc: GoogleDocument): { paragraphs: DocParagraph[]; extras
         }
         const n = out.length + 1;
         const section = heading ? prefix + heading : prefix.replace(/ › $/, '') || null;
-        out.push({ n, tabId: tab.tabId, section, text: clean, startIndex: parts[0].startIndex });
+        // A visible paragraph can contain discontinuous provider ranges. Never infer an
+        // offset across a gap or across an element whose range could not be verified.
+        const ranges: NonNullable<DocParagraph['ranges']> = [];
+        let offset = 0;
+        for (const part of parts) {
+          const length = Math.max(0, (part.endIndex ?? 0) - (part.startIndex ?? 0));
+          if (part.startIndex !== undefined && part.endIndex !== undefined && length > 0) {
+            const lastRange = ranges[ranges.length - 1];
+            if (lastRange && lastRange.to === offset && lastRange.startIndex + offset - lastRange.from === part.startIndex) {
+              lastRange.to += length;
+            } else {
+              ranges.push({ from: offset, to: offset + length, startIndex: part.startIndex });
+            }
+          }
+          offset += length;
+        }
+        out.push({ n, tabId: tab.tabId, section, text: clean, startIndex: parts[0].startIndex, ...(ranges.length === 1 && ranges[0].from === 0 ? {} : { ranges }) });
         const last = sections[sections.length - 1];
         if (!last || last.tabId !== tab.tabId || last.headingId !== headingId || last.section !== section) {
           sections.push({ section, tabId: tab.tabId, headingId, firstParagraph: n });
@@ -250,12 +268,17 @@ export const normalize = (text: string) =>
 export function findQuote(paragraphs: DocParagraph[], quote: string): QuoteMatch {
   const needle = normalize(quote.trim());
   if (!needle) return { ok: false, reason: 'not-found' };
+  let seen = false;
   let found: Extract<QuoteMatch, { ok: true }> | null = null;
   for (const p of paragraphs) {
     const hay = normalize(p.text);
     for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + 1)) {
-      if (found) return { ok: false, reason: 'ambiguous' };
-      found = { ok: true, tabId: p.tabId, startIndex: p.startIndex + at, endIndex: p.startIndex + at + needle.length, section: p.section };
+      if (seen) return { ok: false, reason: 'ambiguous' };
+      seen = true;
+      const range = p.ranges?.find(r => at >= r.from && at + needle.length <= r.to);
+      if (p.ranges && !range) continue;
+      const startIndex = range ? range.startIndex + at - range.from : p.startIndex + at;
+      found = { ok: true, tabId: p.tabId, startIndex, endIndex: startIndex + needle.length, section: p.section };
     }
   }
   return found ?? { ok: false, reason: 'not-found' };

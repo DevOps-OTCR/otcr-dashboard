@@ -333,7 +333,9 @@ describe('GoogleDocReviewService.comment anchor read-back', () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     try {
       const { service } = setup({ insertComment: withReadBack('pha one h') });
-      const first = asComment(await service.comment(user, comments('alpha one')));
+      const result = await service.comment(user, comments('alpha one', 'beta two'));
+      const first = asComment(result);
+      expect(result.comments[1]).toMatchObject({ placement: 'fallback', fallbackReason: 'placement-paused' });
       expect(first).toMatchObject({ anchoredText: 'pha one h', anchorVerified: false });
       expect(warn).toHaveBeenCalledTimes(1);
       expect(String(warn.mock.calls[0][0])).not.toMatch(/alpha|pha one/);

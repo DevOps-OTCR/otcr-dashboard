@@ -32,7 +32,9 @@ export class ChatController {
     await this.projects.assertProjectAccess(dto.projectId, user);
     if (dto.sprintId) await this.assertSprintVisible(dto.projectId, dto.sprintId, user);
     const deliverableId = research?.deliverableId ?? dto.deliverableId;
-    if (deliverableId) await this.access.assertDeliverableAccess(user, dto.projectId, deliverableId);
+    if (dto.submissionId && (!deliverableId || research)) throw new BadRequestException('Select a document submission within a deliverable.');
+    if (deliverableId && dto.submissionId) await this.access.assertSubmissionAccess(user, dto.projectId, deliverableId, dto.submissionId);
+    else if (deliverableId) await this.access.assertDeliverableAccess(user, dto.projectId, deliverableId);
 
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -51,7 +53,7 @@ export class ChatController {
 
     try {
       await this.agent.run(
-        { user, projectId: dto.projectId, sprintId: dto.sprintId, conversationId: dto.conversationId, deliverableId, approvalId: dto.approvalId, message: dto.message, research, signal: abort.signal },
+        { user, projectId: dto.projectId, sprintId: dto.sprintId, conversationId: dto.conversationId, deliverableId, submissionId: dto.submissionId, approvalId: dto.approvalId, message: dto.message, research, signal: abort.signal },
         send,
       );
     } catch (err) {

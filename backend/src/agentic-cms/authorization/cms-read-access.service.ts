@@ -111,6 +111,14 @@ export class CmsReadAccessService {
     return access;
   }
 
+  async assertSubmissionAccess(user: CmsReader, projectId: string, deliverableId: string, submissionId: string) {
+    await this.assertDeliverableAccess(user, projectId, deliverableId);
+    const submission = await this.prisma.submission.findFirst({
+      where: { id: submissionId, deliverableId }, select: { id: true },
+    });
+    if (!submission) this.deny();
+  }
+
   /**
    * The one access rule for submitted files, shared by the Google Docs and PowerPoint tools so they
    * cannot drift apart. Viewing needs access to the deliverable (membership, draft visibility).

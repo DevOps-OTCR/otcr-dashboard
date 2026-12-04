@@ -68,6 +68,8 @@ async function setup(t, options = {}) {
         ];
       return json(route, { deliverables: state.empty ? [] : state.paged && page === 2 ? [{ id: 'd4', title: 'Second-page assignment', sprintId: 'w1', sprint: week1 }] : list, pagination: { totalPages: state.paged ? 2 : 1 } });
     }
+    if (state.documentSubmissions && url.pathname === '/api/deliverables/d1') return json(route, { submissions: state.documentSubmissions });
+    if (state.documentSubmissions && url.pathname === '/api/projects/p1/sprints') return json(route, { sprints: [] });
     if (url.pathname === '/api/agentic-cms/chat') {
       const body = request.postDataJSON(); const selected = body.research;
       const workspace = state.workspaces[selected?.deliverableId];
@@ -898,4 +900,26 @@ test('Undo polish: history survives a page reload and can recover the bot edit a
   await page.getByRole('button', { name: 'Restore version 2', exact: true }).click();
   await page.getByText('Restored version 2 as a new version.', { exact: true }).waitFor();
   assert.equal(state.workspaces.d1.version, 4); assert.equal(await editor(page).inputValue(), 'Shortened client context.');
+});
+
+test('switches both the preview and the bot to the chosen submission and starts a fresh conversation', async t => {
+  const files = [1, 2].map(version => ({ id: 'submission-' + version, version, fileName: 'Demo paper',
+    fileUrl: 'https://docs.google.com/document/d/syntheticdocument1234567890' + version + '/edit' }));
+  const { page, state } = await setup(t, { documentSubmissions: files });
+  await page.route('https://docs.google.com/**', route => route.fulfill({ body: 'Synthetic preview' }));
+  await page.getByRole('tab', { name: 'Documents' }).click();
+  await page.getByLabel('Deliverable', { exact: true }).selectOption('d1');
+  await page.getByLabel('Submission', { exact: true }).waitFor();
+  await page.getByLabel('Open OTCR Bot').click();
+  for (const file of files.slice().reverse()) {
+    await page.getByLabel('Submission', { exact: true }).selectOption(file.id);
+    assert.equal(await page.locator('iframe').getAttribute('src'), file.fileUrl.replace('/edit', '/preview'));
+    await page.getByLabel('Message OTCR Bot').fill('Review this file.');
+    const done = page.waitForResponse('**/agentic-cms/chat');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await done;
+    await page.getByText('This is a discussion answer. No research was changed.', { exact: true }).waitFor();
+    const request = state.calls.filter(call => call.path === '/api/agentic-cms/chat').at(-1).body;
+    assert.deepEqual([request.projectId, request.deliverableId, request.submissionId, request.conversationId], ['p1', 'd1', file.id, undefined]);
+  }
 });

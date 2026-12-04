@@ -57,6 +57,9 @@ describe('POST /agentic-cms/chat', () => {
       ({ released: { id: sprintId, status: 'RELEASED' }, draft: { id: sprintId, status: 'DRAFT' } })[sprintId] ?? null),
   };
   const access = {
+    assertSubmissionAccess: jest.fn(async (_user, _project: string, deliverable: string, submission: string) => {
+      if (deliverable !== 'd1' || submission !== 's1') throw new NotFoundException();
+    }),
     assertDeliverableAccess: jest.fn(async (_user, _projectId: string, deliverableId: string) => {
       if (deliverableId === 'other-project') throw new NotFoundException('Deliverable unavailable');
     }),
@@ -176,6 +179,14 @@ describe('POST /agentic-cms/chat', () => {
       expect(r.status).toBe(200);
       expect(access.assertDeliverableAccess).toHaveBeenCalledWith(expect.objectContaining({ email: 'consultant@illinois.edu' }), 'p1', 'deliverable-1');
       expect(model.stream.mock.calls[0][0].system).toContain('Deliverable ID: "deliverable-1"');
+    });
+
+    it('checks the submission within the selected deliverable and binds it to the model', async () => {
+      expect((await chat({ projectId: 'p1', deliverableId: 'd1', submissionId: 's2', message: 'Review.' })).status).toBe(404);
+      expect((await chat({ projectId: 'p1', submissionId: 's1', message: 'Review.' })).status).toBe(400);
+      expect(model.stream).not.toHaveBeenCalled();
+      expect((await chat({ projectId: 'p1', deliverableId: 'd1', submissionId: 's1', message: 'Review.' })).status).toBe(200);
+      expect(model.stream.mock.calls[0][0].system).toContain('selected submission "s1"');
     });
 
     it('rejects a deliverable outside the selected project before model execution', async () => {

@@ -11,6 +11,7 @@ export interface ToolContext {
   user: AgentUser;
   projectId: string;
   sprintId?: string;
+  selectedDocument?: { deliverableId: string; submissionId: string };
   /** The conversation this call belongs to; write approvals are bound to it. */
   conversationId: string;
   signal: AbortSignal;

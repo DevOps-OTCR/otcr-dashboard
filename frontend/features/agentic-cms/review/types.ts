@@ -27,7 +27,7 @@ export type PowerPointOutcome = 'comments_live' | 'stale' | 'locked' | 'invalid_
 export type PowerPointDemoResult = PowerPointOutcome | 'partial';
 
 /** fallbackReason values comment_google_doc returns in #198. */
-export type DocFallbackReason = 'not-found' | 'ambiguous' | 'no-comment-access' | 'document-changed' | 'comment-failed' | 'comment-uncertain';
+export type DocFallbackReason = 'not-found' | 'ambiguous' | 'no-comment-access' | 'document-changed' | 'comment-failed' | 'placement-paused' | 'comment-uncertain';
 /** Demo-only: how a simulated Google Docs posting batch ends. */
 export type GoogleDocsDemoResult = 'all_native' | 'mixed' | 'misplaced' | 'uncertain' | 'document_changed' | 'no_access';
 

@@ -8,7 +8,7 @@ import { useAuth } from '@/components/AuthContext';
 import { getEffectiveRole } from '@/lib/permissions';
 import type { ResearchChatTarget } from './research-chat';
 import { OtcrBot } from './OtcrBot';
-import { DocumentsPanel } from './DocumentsPanel';
+import { DocumentsPanel, type DocumentSelection } from './DocumentsPanel';
 import { NavLink } from './NavLink';
 import { ReviewPanel, useReviewClient } from './review/ReviewPanel';
 import { ResearchWorkspace } from './ResearchWorkspace';
@@ -44,7 +44,7 @@ export default function AgenticCms() {
   const requestId = useRef(0);
   const [panel, setPanel] = useState<Panel>(initialPanel);
   const reviewClient = useReviewClient(projects[0]?.id, user?.name);
-  const [docDeliverable, setDocDeliverable] = useState<string | undefined>();
+  const [docDeliverable, setDocDeliverable] = useState<DocumentSelection>();
   const [researchOpened, setResearchOpened] = useState(false);
   const [researchDirty, setResearchDirty] = useState(false);
   const [researchTarget, setResearchTarget] = useState<ResearchChatTarget | null>(null);
@@ -173,7 +173,7 @@ export default function AgenticCms() {
 
   const onPage = (pathname ?? '').replace(/\/+$/, '') === '/agentic-cms';
   const botDeliverable = useMemo(
-    () => panel === 'documents' && onPage && !sourceView && docDeliverable ? { projectId, id: docDeliverable } : undefined,
+    () => panel === 'documents' && onPage && !sourceView && docDeliverable ? { projectId, ...docDeliverable } : undefined,
     [panel, onPage, sourceView, docDeliverable, projectId],
   );
   const showEditor = onPage && mount && (sourceView || !(roleReady && projectsLoaded && projects.length === 0 && !error));
@@ -200,7 +200,7 @@ export default function AgenticCms() {
   return (
     <>
       <NavLink />
-      <OtcrBot key={activeResearch ? `research/${activeResearch.projectId}/${activeResearch.deliverableId}` : botDeliverable ? `documents/${botDeliverable.projectId}/${botDeliverable.id}` : 'general'} researchTarget={activeResearch} deliverable={botDeliverable} initialOpen={botOpen} onOpenChange={setBotOpen} />
+      <OtcrBot key={activeResearch ? `research/${activeResearch.projectId}/${activeResearch.deliverableId}` : botDeliverable ? `documents/${botDeliverable.projectId}/${botDeliverable.id}/${botDeliverable.submissionId ?? ''}` : 'general'} researchTarget={activeResearch} deliverable={botDeliverable} initialOpen={botOpen} onOpenChange={setBotOpen} />
       {editor}
     </>
   );
