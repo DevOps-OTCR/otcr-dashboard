@@ -112,6 +112,9 @@ test('a shared sign-in restores a signed-out tab before its storage notification
   await first.evaluate(() => window.authTest.holdSessionNotifications());
   await second.evaluate(() => window.authTest.seed('pm@example.test', true));
   await first.waitForFunction(() => window.authTest.pendingSessionNotifications() > 0);
+  // Storage and BroadcastChannel are independent across renderer processes. Deliver the
+  // result after the marker is visible but while the provider's storage handler is held.
+  await second.evaluate(() => window.authTest.broadcastPendingSignIn());
   await first.getByRole('heading', { name: 'Protected CMS page' }).waitFor();
   await first.evaluate(() => window.authTest.releaseSessionNotifications());
   for (const current of [first, second]) {
