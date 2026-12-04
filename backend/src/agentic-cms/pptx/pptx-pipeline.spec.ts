@@ -596,6 +596,17 @@ describe('PowerPoint adversarial regressions', () => {
     expect(deck.slides[0]).toMatchObject({ sldId: '912', title: '2026', bodyText: ['123.45'] });
   });
 
+  it('reads a deck with sections, whose section list repeats each slide id without a relationship', async () => {
+    const zip = await (JSZip as any).loadAsync(await buildPptx([{ title: 'One', body: ['a'] }, { title: 'Two', body: ['b'] }]));
+    const presentation = await zip.file('ppt/presentation.xml').async('string');
+    zip.file('ppt/presentation.xml', presentation.replace('</p:presentation>',
+      '<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">' +
+      '<p14:section name="All" id="{11111111-1111-1111-1111-111111111111}"><p14:sldIdLst><p14:sldId id="256"/><p14:sldId id="257"/></p14:sldIdLst></p14:section>' +
+      '</p14:sectionLst></p:ext></p:extLst></p:presentation>'));
+    const deck = await reader.extractDeck(await zip.generateAsync({ type: 'nodebuffer' }));
+    expect(deck.slides.map((slide) => [slide.sldId, slide.title])).toEqual([['256', 'One'], ['257', 'Two']]);
+  });
+
   it('follows presentation order rather than slide filenames', async () => {
     const zip = await (JSZip as any).loadAsync(await buildPptx([{ title: 'A', body: [] }, { title: 'B', body: [] }]));
     const presentation = await zip.file('ppt/presentation.xml').async('string');

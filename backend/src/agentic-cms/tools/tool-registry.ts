@@ -3,8 +3,10 @@ import { z } from 'zod';
 import type { SendEvent } from '../agent/agent.events';
 import type { ImagePart, ToolCall, ToolSchema } from '../model/model-client';
 import { CmsReadTools } from './cms-read.tools';
+import { GoogleDocEditTools } from './google-doc-edit.tools';
 import { GoogleDocTools } from './google-doc.tools';
 import { LoadSkillTool } from './load-skill.tool';
+import { PptxEditTools } from './pptx-edit.tools';
 import { PptxReviewTools } from './pptx-review.tools';
 import { asToolData } from './tool-content';
 import { AgentTool, ToolContext, ToolFailure } from './tool.types';
@@ -38,9 +40,11 @@ export class ToolRegistry {
     cmsReads: CmsReadTools,
     pptxReview: PptxReviewTools,
     docTools: GoogleDocTools,
+    docEditTools: GoogleDocEditTools,
+    pptxEditTools: PptxEditTools,
     private readonly approvals: WriteApprovals,
   ) {
-    this.tools = [webSearch, loadSkill, ...cmsReads.tools, ...pptxReview.tools, ...docTools.tools] as AgentTool[];
+    this.tools = [webSearch, loadSkill, ...cmsReads.tools, ...pptxReview.tools, ...docTools.tools, ...docEditTools.tools, ...pptxEditTools.tools] as AgentTool[];
     // A write tool must say which CMS file it writes to, or the approval card could not name it.
     for (const tool of this.tools) {
       if (tool.requiresApproval && !tool.prepareApproval) throw new Error(`Tool ${tool.name} requires approval but has no prepareApproval.`);
@@ -98,7 +102,16 @@ export class ToolRegistry {
           { toolName: tool.name, input: parsed.data, binding },
         );
         send({ type: 'approval_required', id: approvalId, tool: tool.name, target, ...preview });
-        send({ type: 'tool_end', id: call.id, ok: true, note: 'Waiting for your approval' });
+        send({ type: 'tool_end', id: call.id, ok: true, note: 'Waiting for your approval', awaitingApproval: true });
+        if (target.section) {
+          return {
+            content: asToolData(
+              tool.name,
+              'Not changed. This edit is waiting for the user to approve with the "Make this edit" button shown under your reply. ' +
+                'Show the user what you prepared, and tell them to press "Make this edit" to apply it. Do not call this tool again for the same edit.',
+            ),
+          };
+        }
         const count = preview.items.length;
         return {
           content: asToolData(
@@ -114,7 +127,9 @@ export class ToolRegistry {
         if (now.binding !== ctx.approvedCall!.binding) {
           throw new ToolFailure(
             'Submission changed',
-            'This submission changed after the user approved the comments. Nothing was posted. Ask the user to request the comments again.',
+            now.section
+              ? 'This submission changed after the user approved the edit. Nothing was changed. Read it again before proposing another edit.'
+              : 'This submission changed after the user approved the comments. Nothing was posted. Ask the user to request the comments again.',
           );
         }
       }

@@ -89,6 +89,53 @@ export class MicrosoftGraphService {
     return { itemId: item.id, driveId: item.parentReference.driveId, eTag: item.eTag, directDownload: false };
   }
 
+  /** The file's current version, looked up by item rather than by share link. */
+  async currentETag(ref: DriveItemRef, signal?: AbortSignal): Promise<string> {
+    const item = await this.graphJson<{ eTag?: string }>(
+      `${GRAPH_BASE}/drives/${encodeURIComponent(ref.driveId)}/items/${encodeURIComponent(ref.itemId)}?$select=eTag`, signal,
+    );
+    if (!item.eTag) throw new GraphError('UNKNOWN', 'Graph returned an incomplete file reference.');
+    return item.eTag;
+  }
+
+  async fileName(ref: DriveItemRef, signal?: AbortSignal): Promise<string> {
+    const item = await this.graphJson<{ name?: string }>(
+      `${GRAPH_BASE}/drives/${encodeURIComponent(ref.driveId)}/items/${encodeURIComponent(ref.itemId)}?$select=name`, signal,
+    );
+    return item.name ?? '';
+  }
+
+  /**
+   * A temporary view-only viewer link. Anyone who has it can see the file until it expires, so never
+   * log it or put it in an error. Works only for OneDrive for Business and SharePoint files.
+   */
+  async createPreviewLink(ref: DriveItemRef, signal?: AbortSignal): Promise<string> {
+    const token = await this.getAccessToken();
+    signal?.throwIfAborted();
+    const res = await fetch(`${GRAPH_BASE}/drives/${encodeURIComponent(ref.driveId)}/items/${encodeURIComponent(ref.itemId)}/preview`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: '{}',
+      signal: requestSignal(signal),
+      redirect: 'error',
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      if (res.status === 401) throw new GraphError('AUTH_FAILED', 'Sign in again — Graph token was rejected.', 401);
+      if (res.status === 403) throw new GraphError('FORBIDDEN', 'No access to this file.', 403);
+      if (res.status === 404) throw new GraphError('NOT_FOUND', 'File not found or not shared with the agent.', 404);
+      throw new GraphError('UNKNOWN', `Graph could not create a preview (HTTP ${res.status}).`, res.status);
+    }
+    const { getUrl } = await res.json() as { getUrl?: unknown };
+    let link: URL | null = null;
+    try { link = new URL(String(getUrl)); } catch { /* refused below */ }
+    // This goes into an iframe, so accept only Microsoft's own SharePoint pages.
+    if (!link || link.protocol !== 'https:' || link.username || link.password || link.port || !link.hostname.endsWith('.sharepoint.com')) {
+      throw new GraphError('UNKNOWN', 'Graph returned an unexpected preview link.');
+    }
+    return link.href;
+  }
+
   async downloadPptx(ref: DriveItemRef, signal?: AbortSignal): Promise<Buffer> {
     if (ref.directDownload) throw new GraphError('NOT_FOUND', 'Direct download links are unsupported.');
     return this.downloadBuffer(`${GRAPH_BASE}/drives/${encodeURIComponent(ref.driveId)}/items/${encodeURIComponent(ref.itemId)}/content`, signal);
