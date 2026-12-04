@@ -6,6 +6,7 @@ import { DeckPreview } from './DeckPreview';
 import { DOC_EDITED_EVENT, googleDocEmbed, powerPointLink, previewSubmissions } from './documents';
 
 type Submission = { id: string; fileName?: string | null; fileUrl?: string | null; version?: number; submittedAt?: string };
+export type DocumentSelection = { id: string; submissionId?: string };
 type Deliverable = { id: string; title: string };
 
 /**
@@ -13,7 +14,7 @@ type Deliverable = { id: string; title: string };
  * see (the deliverables endpoints apply the usual permissions). Google Docs use the viewer's own Google
  * session; PowerPoint uses a short-lived link the backend creates after checking access (see DeckPreview).
  */
-export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string; onDeliverable: (id: string | undefined) => void }) {
+export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string; onDeliverable: (selection: DocumentSelection | undefined) => void }) {
   const [deliverables, setDeliverables] = useState<Deliverable[] | null>(null);
   const [deliverableId, setDeliverableId] = useState('');
   const [submissions, setSubmissions] = useState<Submission[] | null>(null);
@@ -32,7 +33,7 @@ export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string
         .then(({ data }) => { if (active) setDeliverables((data?.deliverables ?? data ?? []) as Deliverable[]); })
         .catch(() => { if (active) setError('Could not load deliverables for this project.'); });
     }
-    return () => { active = false; };
+    return () => { active = false; ++request.current; };
   }, [projectId, onDeliverable]);
 
   useEffect(() => {
@@ -47,7 +48,7 @@ export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string
     setSubmissions(null);
     setSubmissionId('');
     setError('');
-    onDeliverable(id || undefined);
+    onDeliverable(id ? { id } : undefined);
     if (!id) return;
     api.get(`/deliverables/${id}`)
       .then(({ data }) => {
@@ -55,6 +56,7 @@ export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string
         const docs = previewSubmissions<Submission>(data?.submissions);
         setSubmissions(docs);
         setSubmissionId(docs[0]?.id ?? '');
+        onDeliverable({ id, submissionId: docs[0]?.id });
       })
       .catch(() => { if (current === request.current) setError('Could not load this deliverable.'); });
   };
@@ -81,7 +83,10 @@ export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string
       {submissions?.length === 0 && <p>No Google Doc or PowerPoint submissions for this deliverable.</p>}
       {submissions && submissions.length > 0 && (
         <label className="block text-sm">Submission
-          <select aria-label="Submission" value={submissionId} onChange={(e) => setSubmissionId(e.target.value)} className="my-1 w-full rounded border p-2">
+          <select aria-label="Submission" value={submissionId} onChange={(e) => {
+            setSubmissionId(e.target.value);
+            onDeliverable({ id: deliverableId, submissionId: e.target.value });
+          }} className="my-1 w-full rounded border p-2">
             {submissions.map((s) => <option key={s.id} value={s.id}>{`v${s.version ?? '?'} - ${s.fileName || 'Document'}${powerPointLink(s.fileUrl) ? ' (PowerPoint)' : ''}`}</option>)}
           </select>
         </label>

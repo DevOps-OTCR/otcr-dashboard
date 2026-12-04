@@ -89,7 +89,7 @@ function capExtras(extras: DocExtras): Pick<z.infer<typeof readGoogleDocOutput>,
 // comment-uncertain: the request may have reached Google but its answer was lost or ambiguous (a 5xx
 // after the write), so the comment may already be in the document. comment-failed: it was not
 // attempted, or Google refused it.
-const fallbackReason = z.enum(['not-found', 'ambiguous', 'no-comment-access', 'document-changed', 'comment-failed', 'comment-uncertain']);
+const fallbackReason = z.enum(['not-found', 'ambiguous', 'no-comment-access', 'document-changed', 'comment-failed', 'placement-paused', 'comment-uncertain']);
 export const commentGoogleDocInput = z.strictObject({
   ...target,
   textHash: z.string().min(1).max(100).describe('document.textHash from read_google_doc. Re-read and review again if the document text changes.'),
@@ -242,7 +242,10 @@ export class GoogleDocReviewService {
           // revision problem placed it somewhere other than the quote. Never log the text itself.
           const anchoredText = posted.anchoredText ?? null;
           const anchorVerified = anchoredText === null ? null : normalize(anchoredText).trim() === normalize(quote).trim();
-          if (anchorVerified === false) this.log.warn('Google anchored a comment to different text than requested');
+          if (anchorVerified === false) {
+            this.log.warn('Google anchored a comment to different text than requested');
+            stopReason = 'placement-paused';
+          }
           Object.assign(result, { placement: 'native', nativeCommentId: posted.commentId, fallbackReason: null, anchoredText, anchorVerified });
           // Each comment bumps the revision; carry it forward so the next guarded write doesn't mismatch.
           if (snap.revisionId && posted.nextRevisionId) snap = { ...snap, revisionId: posted.nextRevisionId };
