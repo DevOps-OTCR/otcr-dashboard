@@ -5,7 +5,7 @@ CREATE TABLE "DemoApprovalScope" (
 
 -- Bind once by ID. A later duplicate, rename, or new project cannot enroll itself.
 INSERT INTO "DemoApprovalScope" ("singleton", "projectId")
-SELECT 1, min("id") FROM "Project" WHERE "name" = 'AI Review E2E' HAVING count(*) = 1;
+SELECT 1, min("id") FROM "Project" WHERE current_database() = 'otcr_staging' AND "name" = 'AI Review E2E' HAVING count(*) = 1;
 
 CREATE TABLE "ApprovedSubmissionCopy" (
     "submissionId" TEXT PRIMARY KEY REFERENCES "Submission"("id") ON DELETE CASCADE ON UPDATE CASCADE,
