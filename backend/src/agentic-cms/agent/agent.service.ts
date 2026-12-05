@@ -107,6 +107,7 @@ export class AgentService {
       projectId: input.projectId,
       sprintId: input.sprintId,
       deliverableId: input.deliverableId,
+      submissionId: input.submissionId,
       today: new Date().toISOString().slice(0, 10),
       tools: tools.map((t) => t.name),
       skills,
@@ -126,6 +127,7 @@ The user is viewing a CMS-native research workspace. Requests to edit that works
       sprintId: input.sprintId,
       conversationId: convo.id,
       signal: input.signal,
+      selectedDocument: input.deliverableId && input.submissionId ? { deliverableId: input.deliverableId, submissionId: input.submissionId } : undefined,
       addSources: async (found) => {
         const registered = await this.store.addSources(convo.id, found);
         for (const source of registered) if (!sources.some((x) => x.id === source.id)) sources.push(source);

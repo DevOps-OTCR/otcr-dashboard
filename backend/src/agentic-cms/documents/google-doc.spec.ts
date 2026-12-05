@@ -164,6 +164,16 @@ describe('flattenDocument and findQuote', () => {
     expect(findQuote(paragraphs, 'sizing The market')).toEqual({ ok: false, reason: 'not-found' }); // spans paragraphs
   });
 
+  it('uses provider offsets after a gap and refuses quotes that cross the gap', () => {
+    const parts = [
+      { startIndex: 1, endIndex: 7, textRun: { content: 'First ' } },
+      { startIndex: 10, endIndex: 16, textRun: { content: 'second' } },
+    ];
+    const paragraphs = flattenDocument({ body: { content: [{ paragraph: { elements: parts } }] } });
+    expect(findQuote(paragraphs, 'second')).toMatchObject({ startIndex: 10, endIndex: 16 });
+    expect(findQuote(paragraphs, 'First second')).toEqual({ ok: false, reason: 'not-found' });
+  });
+
   it('matches straight quotes against curly ones without shifting indices', () => {
     expect(findQuote(paragraphs, '"quoted"')).toMatchObject({ ok: true, tabId: 't.1', startIndex: 9, endIndex: 17 });
   });

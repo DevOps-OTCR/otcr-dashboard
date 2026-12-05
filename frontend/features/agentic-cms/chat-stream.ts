@@ -21,7 +21,7 @@ export type AgentEvent =
   | { type: 'research_edit'; projectId: string; deliverableId: string; result: ResearchChatResult }
   | { type: 'done' };
 
-export type ChatRequest = { projectId: string; sprintId?: string; conversationId?: string; deliverableId?: string; approvalId?: string; message: string; research?: ResearchChatRequest };
+export type ChatRequest = { projectId: string; sprintId?: string; conversationId?: string; deliverableId?: string; submissionId?: string; approvalId?: string; message: string; research?: ResearchChatRequest };
 
 /** A request that failed before the stream started (HTTP error or network). */
 export class ChatRequestError extends Error {

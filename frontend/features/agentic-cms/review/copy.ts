@@ -86,6 +86,7 @@ export const DOC_FALLBACKS: Record<DocFallbackReason, DocFallbackCopy> = {
     explanation: 'the document changed while comments were being added.',
     nextStep: 'Check that it still applies to the latest version, or request another review.',
   },
+  'placement-paused': { kind: 'not_added', explanation: 'posting paused because Google attached an earlier comment to a different passage.', nextStep: 'Check the marked passage and add this finding by hand.' },
   'comment-failed': { kind: 'not_added', explanation: 'it wasn’t posted to Google Docs.', nextStep: 'Add it by hand, or request another review to post it.' },
   'comment-uncertain': {
     kind: 'uncertain',

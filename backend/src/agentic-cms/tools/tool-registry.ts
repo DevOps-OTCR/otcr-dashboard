@@ -92,6 +92,11 @@ export class ToolRegistry {
 
     send({ type: 'tool_start', id: call.id, name: tool.name, label: tool.label(parsed.data) });
     try {
+      const args = parsed.data;
+      if (ctx.selectedDocument && typeof args === 'object' && args !== null && 'submissionId' in args &&
+          (args.submissionId !== ctx.selectedDocument.submissionId || !('deliverableId' in args) || args.deliverableId !== ctx.selectedDocument.deliverableId)) {
+        throw new ToolFailure('Different submission selected', 'Use the submission and deliverable selected in Documents.');
+      }
       // A write tool never runs for a call the model made on its own. The call is stored and the user
       // is asked; only AgentService's approved run sets ctx.approvedCall, and only for that one call id.
       if (tool.requiresApproval && ctx.approvedCall?.callId !== call.id) {
