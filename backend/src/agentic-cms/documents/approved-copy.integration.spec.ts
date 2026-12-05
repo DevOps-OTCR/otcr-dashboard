@@ -37,6 +37,12 @@ const url = process.env.CMS_READ_TEST_DATABASE_URL;
       }
       await pool.query(readFileSync(join(migrations, migration, 'migration.sql'), 'utf8'));
     }
+    if (new URL(url).pathname !== '/otcr_staging') {
+      // The production migration never enrolls a project in a differently named database.
+      expect(await db.demoApprovalScope.count()).toBe(0);
+      await db.demoApprovalScope.create({ data: { singleton: 1, projectId: 'demo' } });
+    }
+    expect((await db.demoApprovalScope.findUniqueOrThrow({ where: { singleton: 1 } })).projectId).toBe('demo');
     // Same display name created after enrollment must never acquire retention rights.
     await db.project.create({ data: { id: 'other', name: 'AI Review E2E', pmId: pm.id, startDate: new Date() } });
     await db.projectMember.create({ data: { projectId: 'demo', userId: consultant.id } });
