@@ -15,11 +15,15 @@ import { ResearchWorkspace } from './ResearchWorkspace';
 import { PastDataSourceViewer } from './PastDataSourceViewer';
 
 type Panel = 'context' | 'notes' | 'research' | 'documents' | 'review';
-const initialPanel = (): Panel => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'review' ? 'review' : 'context');
+const initialPanel = (): Panel => {
+  const tab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab');
+  return tab === 'review' || tab === 'documents' ? tab : 'context';
+};
 
 export default function AgenticCms() {
   const pathname = usePathname();
   const search = useSearchParams();
+  const requestedProject = search.get('tab') === 'documents' ? search.get('project') : null;
   const sourceView = search.get('researchSourceKind') && search.get('researchSourceRecord') && search.get('researchProject') && search.get('researchDeliverable');
   const { getToken, user } = useAuth();
   const [projects, setProjects] = useState<any[]>([]);
@@ -114,7 +118,7 @@ export default function AgenticCms() {
       const list = data.projects ?? [];
       setProjects(list);
       setProjectsLoaded(true);
-      if (list[0]) await load(list[0].id);
+      if (list[0]) await load(list.find((p: { id: string }) => p.id === requestedProject)?.id ?? list[0].id);
       else setLoading(false);
     })().catch(() => {
       if (active) {
@@ -124,7 +128,7 @@ export default function AgenticCms() {
       }
     });
     return () => { active = false; invalidateRequests(); };
-  }, [getToken, user?.email, sourceView]);
+  }, [getToken, user?.email, sourceView, requestedProject]);
 
   const save = async () => {
     const target = projectId;
@@ -191,7 +195,7 @@ export default function AgenticCms() {
     {error && panel !== 'review' && <p role="alert" className="text-sm">{error}</p>}
     {actionError && !error && <div role="alert" className="flex items-center gap-3 text-sm"><span>{actionError}</span>{retryAction && <button disabled={saving} className="rounded border px-3 py-1" onClick={() => void retry()}>Retry</button>}</div>}
     {message && <p role="status" className="text-sm">{message}</p>}
-    {panel === 'review' && projects.length > 0 ? <ReviewPanel client={reviewClient} projectId={projectId} projectName={projects.find(p => p.id === projectId)?.name} accessState={loading ? 'loading' : error ? 'error' : 'ready'} onRetryAccess={() => void load(projectId)} canRequest={!loading && !error && canManage} projectContextMissing={!loading && !error && !overview.trim() && !scope.trim()} onOpenProjectContext={() => setPanel('context')} /> : loading ? <p role="status">Loading project context...</p> : error ? (projects.length > 0 && <button className="rounded border px-3 py-2" onClick={() => void load(projectId)}>Retry</button>) : panel === 'context' && projects.length > 0 ? <section><h2>Project overview and SOW / scope</h2>{canManage ? <><label className="block text-sm">Overview<textarea aria-label="Overview" value={overview} onChange={e => setOverview(e.target.value)} className="my-1 w-full rounded border p-2" /></label><label className="block text-sm">SOW / Scope<textarea aria-label="SOW / Scope" value={scope} onChange={e => setScope(e.target.value)} className="my-1 w-full rounded border p-2" /></label><button disabled={saving} onClick={() => void save()} className="rounded bg-blue-600 px-3 py-2 text-white">{saving ? 'Saving...' : 'Save context'}</button></> : <div className="space-y-3"><div><h3>Overview</h3><p className="whitespace-pre-wrap">{overview}</p></div><div><h3>SOW / Scope</h3><p className="whitespace-pre-wrap">{scope}</p></div></div>}</section> : panel === 'notes' && projects.length > 0 ? <section><h2>Client call notes</h2>{canManage && <><input aria-label="Note title" value={title} onChange={e => setTitle(e.target.value)} placeholder="Title" className="my-1 w-full rounded border p-2" /><textarea aria-label="Note text" value={content} onChange={e => setContent(e.target.value)} placeholder="Paste note text" className="my-1 w-full rounded border p-2" /><button disabled={saving} onClick={() => void addNote()} className="rounded border px-3 py-2">Add note</button></>}{notes.map(n => <article key={n.id} className="my-2 border-t pt-2"><strong>{n.title}</strong><p className="whitespace-pre-wrap">{n.content}</p><small>{new Date(n.createdAt).toLocaleString()}</small>{canManage && <button aria-label={`Delete ${n.title}`} onClick={() => void removeNote(n.id)} className="ml-3 underline">Delete</button>}</article>)}</section> : panel === 'documents' && projects.length > 0 ? <DocumentsPanel key={projectId} projectId={projectId} onDeliverable={setDocDeliverable} /> : null}
+    {panel === 'review' && projects.length > 0 ? <ReviewPanel client={reviewClient} projectId={projectId} projectName={projects.find(p => p.id === projectId)?.name} accessState={loading ? 'loading' : error ? 'error' : 'ready'} onRetryAccess={() => void load(projectId)} canRequest={!loading && !error && canManage} projectContextMissing={!loading && !error && !overview.trim() && !scope.trim()} onOpenProjectContext={() => setPanel('context')} /> : loading ? <p role="status">Loading project context...</p> : error ? (projects.length > 0 && <button className="rounded border px-3 py-2" onClick={() => void load(projectId)}>Retry</button>) : panel === 'context' && projects.length > 0 ? <section><h2>Project overview and SOW / scope</h2>{canManage ? <><label className="block text-sm">Overview<textarea aria-label="Overview" value={overview} onChange={e => setOverview(e.target.value)} className="my-1 w-full rounded border p-2" /></label><label className="block text-sm">SOW / Scope<textarea aria-label="SOW / Scope" value={scope} onChange={e => setScope(e.target.value)} className="my-1 w-full rounded border p-2" /></label><button disabled={saving} onClick={() => void save()} className="rounded bg-blue-600 px-3 py-2 text-white">{saving ? 'Saving...' : 'Save context'}</button></> : <div className="space-y-3"><div><h3>Overview</h3><p className="whitespace-pre-wrap">{overview}</p></div><div><h3>SOW / Scope</h3><p className="whitespace-pre-wrap">{scope}</p></div></div>}</section> : panel === 'notes' && projects.length > 0 ? <section><h2>Client call notes</h2>{canManage && <><input aria-label="Note title" value={title} onChange={e => setTitle(e.target.value)} placeholder="Title" className="my-1 w-full rounded border p-2" /><textarea aria-label="Note text" value={content} onChange={e => setContent(e.target.value)} placeholder="Paste note text" className="my-1 w-full rounded border p-2" /><button disabled={saving} onClick={() => void addNote()} className="rounded border px-3 py-2">Add note</button></>}{notes.map(n => <article key={n.id} className="my-2 border-t pt-2"><strong>{n.title}</strong><p className="whitespace-pre-wrap">{n.content}</p><small>{new Date(n.createdAt).toLocaleString()}</small>{canManage && <button aria-label={`Delete ${n.title}`} onClick={() => void removeNote(n.id)} className="ml-3 underline">Delete</button>}</article>)}</section> : panel === 'documents' && projects.length > 0 ? <DocumentsPanel key={projectId} projectId={projectId} initialDeliverable={requestedProject === projectId ? search.get('deliverable') : null} initialSubmission={search.get('submission')} demoProject={projects.some(p => p.id === projectId && p.name === 'AI Review E2E')} onDeliverable={setDocDeliverable} /> : null}
     </div>
     </div>
   </main>, mount) : null;

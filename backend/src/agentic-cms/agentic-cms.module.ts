@@ -53,9 +53,12 @@ import { WriteApprovals } from './tools/write-approvals';
 import { ReviewsController } from './reviews/reviews.controller';
 import { ReviewJobsService } from './reviews/review-jobs.service';
 
+import { ApprovedCopyController } from './documents/approved-copy.controller';
+import { SlideSubmissionsModule } from '../slide-submissions/slide.submissions.module';
+
 @Module({
-  imports: [FeatureFlagsModule, PrismaModule, ProjectsModule, AuthModule, PptxModule],
-  controllers: [ResearchEditController, ResearchFindingsController, ResearchFrameworkController, AgenticCmsController, McpController, ChatController, ResearchWorkspaceController, ResearchPastDataController, PptxPreviewController, ReviewsController],
+  imports: [FeatureFlagsModule, PrismaModule, ProjectsModule, AuthModule, PptxModule, SlideSubmissionsModule],
+  controllers: [ApprovedCopyController, ResearchEditController, ResearchFindingsController, ResearchFrameworkController, AgenticCmsController, McpController, ChatController, ResearchWorkspaceController, ResearchPastDataController, PptxPreviewController, ReviewsController],
   providers: [
     ResearchEditService,
     ResearchChatTool,

@@ -50,10 +50,20 @@ async function setup(t, options = {}) {
     const request = route.request();
     const url = new URL(request.url());
     if (!url.pathname.startsWith('/api/')) return route.fulfill({ contentType: url.pathname === '/bundle.js' ? 'text/javascript' : 'text/html', body: url.pathname === '/bundle.js' ? bundle : document.replace('<html>', '<html><head><meta charset="utf-8"></head>').replace('</body>', `<style>${styles}</style></body>`) });
-    state.calls.push({ method: request.method(), path: url.pathname, page: url.searchParams.get('page'), body: request.postDataJSON() });
+    const multipart = request.headers()['content-type']?.startsWith('multipart/form-data');
+    state.calls.push({ method: request.method(), path: url.pathname, page: url.searchParams.get('page'), body: multipart ? undefined : request.postDataJSON() });
     assert.equal(request.headers().authorization, 'Bearer synthetic-token');
+    if (state.demoCopy && url.pathname.endsWith('/approved-copy')) {
+      if (request.method() === 'POST') {
+        assert.ok(multipart);
+        state.approvalUpload = request.postDataBuffer().toString();
+        return json(route, {}, 201);
+      }
+      return json(route, { enabled: true, canApprove: !state.approvalUpload, copy: state.approvalUpload ? { approvedAt: '2026-12-05T12:00:00Z', sha256: 'fictional-digest' } : null });
+    }
+    if (state.demoCopy && url.pathname.endsWith('/approved-copy/file')) return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4 approved' });
     if (url.pathname === '/api/feature-flags') return json(route, { agenticCms: state.enabled });
-    if (url.pathname === '/api/projects') return json(route, { projects: [{ id: 'p1', name: 'Project One' }, { id: 'p2', name: 'Project Two' }] });
+    if (url.pathname === '/api/projects') return json(route, { projects: [{ id: 'p1', name: state.demoCopy ? 'AI Review E2E' : 'Project One' }, { id: 'p2', name: 'Project Two' }] });
     if (/\/context\/projects\//.test(url.pathname)) return json(route, { project: { overview: 'Project overview', scope: 'Project scope' }, notes: [], canEdit: false });
     if (url.pathname === '/api/deliverables') {
       if (state.failDeliverablesOnce) { state.failDeliverablesOnce = false; return json(route, {}, 503); }
@@ -922,4 +932,22 @@ test('switches both the preview and the bot to the chosen submission and starts 
     const request = state.calls.filter(call => call.path === '/api/agentic-cms/chat').at(-1).body;
     assert.deepEqual([request.projectId, request.deliverableId, request.submissionId, request.conversationId], ['p1', 'd1', file.id, undefined]);
   }
+});
+
+test('opens the approval link on the exact submission and offers the saved PDF after approval', async t => {
+  const files = [1, 2].map(version => ({ id: 'sub-' + version, version, fileName: 'Fictional deck', fileUrl: 'https://example.test/deck' }));
+  const { page, state } = await setup(t, { documentSubmissions: files, demoCopy: true });
+  await page.goto('http://research.test/agentic-cms/?tab=documents&project=p1&deliverable=d1&submission=sub-1');
+  const choose = page.getByLabel(/Select the final PDF export/);
+  await choose.waitFor();
+  assert.equal(await page.getByLabel('Submission', { exact: true }).inputValue(), 'sub-1');
+  assert.equal(await page.getByRole('button', { name: 'Approve and keep this PDF' }).count(), 0);
+  await choose.setInputFiles({ name: 'demonstration.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fictional approval') });
+  await page.getByRole('button', { name: 'Approve and keep this PDF' }).click();
+  await page.getByRole('button', { name: 'Download approved PDF' }).waitFor();
+  assert.match(state.approvalUpload, /%PDF-1.4 fictional approval/);
+  assert.equal(state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/submissions/sub-1/approved-copy')).length, 1);
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download approved PDF' }).click();
+  assert.equal((await downloaded).suggestedFilename(), 'approved-submission-v1.pdf');
 });

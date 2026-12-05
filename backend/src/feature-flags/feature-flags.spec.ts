@@ -9,7 +9,13 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ProjectsModule } from '../projects/projects.module';
 import { ProjectsService } from '../projects/projects.service';
 
+import { SlideSubmissionsModule } from '../slide-submissions/slide.submissions.module';
+import { SlideSubmissionsService } from '../slide-submissions/slide-submissions.service';
+
 const effects = jest.fn();
+
+@Module({ providers: [{ provide: SlideSubmissionsService, useValue: { approveSubmission: effects } }], exports: [SlideSubmissionsService] })
+class TestSlideSubmissionsModule {}
 @Controller('agentic-cms/test')
 class AgenticTestController {
   @Post() run() { effects(); return { ok: true }; }
@@ -46,6 +52,7 @@ describe('Agentic CMS feature boundary', () => {
       imports: [AgenticCmsModule],
       controllers: [AgenticTestController, OrdinaryController],
     }).overrideModule(AuthModule).useModule(TestAuthModule)
+      .overrideModule(SlideSubmissionsModule).useModule(TestSlideSubmissionsModule)
       .overrideProvider(PrismaService).useValue({})
       .overrideModule(ProjectsModule).useModule(TestProjectsModule)
       .overrideGuard(AuthGuard).useValue(auth)
@@ -61,6 +68,7 @@ describe('Agentic CMS feature boundary', () => {
     if (value !== undefined) settings.AGENTIC_CMS_ENABLED = value;
     expect((await fetch(`${base}/agentic-cms/status`)).status).toBe(404);
     expect((await fetch(`${base}/agentic-cms/test`, { method: 'POST' })).status).toBe(404);
+    expect((await fetch(base + '/agentic-cms/projects/p/deliverables/d/submissions/s/approved-copy', { method: 'POST' })).status).toBe(404);
     expect(effects).not.toHaveBeenCalled();
     expect(auth.canActivate).not.toHaveBeenCalled();
     expect((await fetch(`${base}/ordinary-cms`)).status).toBe(200);
