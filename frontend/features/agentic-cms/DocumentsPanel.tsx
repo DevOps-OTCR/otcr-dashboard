@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { ApprovedCopy } from './ApprovedCopy';
 import { DeckPreview } from './DeckPreview';
 import { DOC_EDITED_EVENT, googleDocEmbed, powerPointLink, previewSubmissions } from './documents';
 
@@ -14,7 +15,7 @@ type Deliverable = { id: string; title: string };
  * see (the deliverables endpoints apply the usual permissions). Google Docs use the viewer's own Google
  * session; PowerPoint uses a short-lived link the backend creates after checking access (see DeckPreview).
  */
-export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string; onDeliverable: (selection: DocumentSelection | undefined) => void }) {
+export function DocumentsPanel({ projectId, demoProject, onDeliverable, initialDeliverable, initialSubmission }: { initialDeliverable?: string | null; initialSubmission?: string | null; projectId: string; demoProject: boolean; onDeliverable: (selection: DocumentSelection | undefined) => void }) {
   const [deliverables, setDeliverables] = useState<Deliverable[] | null>(null);
   const [deliverableId, setDeliverableId] = useState('');
   const [submissions, setSubmissions] = useState<Submission[] | null>(null);
@@ -24,25 +25,13 @@ export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string
   // Each project or deliverable change invalidates responses still in flight.
   const request = useRef(0);
 
-  // The parent keys this panel by project, so every project starts from empty state.
-  useEffect(() => {
-    let active = true;
-    onDeliverable(undefined);
-    if (projectId) {
-      api.get('/deliverables', { params: { projectId, limit: 100 } })
-        .then(({ data }) => { if (active) setDeliverables((data?.deliverables ?? data ?? []) as Deliverable[]); })
-        .catch(() => { if (active) setError('Could not load deliverables for this project.'); });
-    }
-    return () => { active = false; ++request.current; };
-  }, [projectId, onDeliverable]);
-
   useEffect(() => {
     const onEdited = () => setReload((n) => n + 1);
     window.addEventListener(DOC_EDITED_EVENT, onEdited);
     return () => window.removeEventListener(DOC_EDITED_EVENT, onEdited);
   }, []);
 
-  const chooseDeliverable = (id: string) => {
+  const chooseDeliverable = useCallback((id: string, preferred?: string | null) => {
     const current = ++request.current;
     setDeliverableId(id);
     setSubmissions(null);
@@ -53,13 +42,36 @@ export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string
     api.get(`/deliverables/${id}`)
       .then(({ data }) => {
         if (current !== request.current) return;
-        const docs = previewSubmissions<Submission>(data?.submissions);
+        const docs = demoProject
+          ? [...(data?.submissions ?? []) as Submission[]].sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? '') || (b.version ?? 0) - (a.version ?? 0))
+          : previewSubmissions<Submission>(data?.submissions);
         setSubmissions(docs);
-        setSubmissionId(docs[0]?.id ?? '');
-        onDeliverable({ id, submissionId: docs[0]?.id });
+        const selection = preferred ? docs.find(doc => doc.id === preferred) : docs[0];
+        if (preferred && !selection) {
+          setSubmissions([]); setError('The requested submission is unavailable. Choose a deliverable to continue.');
+        }
+        setSubmissionId(selection?.id ?? '');
+        onDeliverable({ id, submissionId: selection?.id });
       })
       .catch(() => { if (current === request.current) setError('Could not load this deliverable.'); });
-  };
+  }, [demoProject, onDeliverable]);
+
+  // The parent keys this panel by project, so every project starts from empty state.
+  useEffect(() => {
+    let active = true;
+    onDeliverable(undefined);
+    if (projectId) {
+      api.get('/deliverables', { params: { projectId, limit: 100 } })
+        .then(({ data }) => {
+          if (!active) return;
+          const list = (data?.deliverables ?? data ?? []) as Deliverable[];
+          setDeliverables(list);
+          if (initialDeliverable && list.some(item => item.id === initialDeliverable)) chooseDeliverable(initialDeliverable, initialSubmission);
+        })
+        .catch(() => { if (active) setError('Could not load deliverables for this project.'); });
+    }
+    return () => { active = false; ++request.current; };
+  }, [projectId, onDeliverable, initialDeliverable, initialSubmission, chooseDeliverable]);
 
   const selected = submissions?.find((s) => s.id === submissionId);
   const embed = selected?.fileUrl ? googleDocEmbed(selected.fileUrl) : null;
@@ -91,6 +103,7 @@ export function DocumentsPanel({ projectId, onDeliverable }: { projectId: string
           </select>
         </label>
       )}
+      {demoProject && selected && <ApprovedCopy key={selected.id} projectId={projectId} deliverableId={deliverableId} submissionId={selected.id} version={selected.version} />}
       {deckUrl && (
         <DeckPreview key={submissionId} projectId={projectId} deliverableId={deliverableId} submissionId={submissionId} openUrl={deckUrl} />
       )}
