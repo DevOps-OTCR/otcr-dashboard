@@ -321,12 +321,20 @@ export default function SlidesPage() {
     }
   };
 
-  const handleApprove = async (submissionId: string) => {
+  const handleApprove = async (submissionId: string, deliverableId: string) => {
     setActioningId(submissionId);
     try {
       const token = await session.getToken();
       setAuthToken(token || session.user?.email || null);
-      await slideSubmissionsAPI.approve(submissionId);
+      try {
+        await slideSubmissionsAPI.approve(submissionId);
+      } catch (error) {
+        const response = (error as { response?: { data?: { code?: string } } }).response;
+        if (response?.data?.code !== 'APPROVE_DEMO_PDF') throw error;
+        const params = new URLSearchParams({ tab: 'documents', project: selectedProjectId, deliverable: deliverableId, submission: submissionId });
+        router.push('/agentic-cms/?' + params);
+        return;
+      }
       await loadData();
       dispatchNotificationsRefresh();
     } finally {
@@ -543,7 +551,7 @@ export default function SlidesPage() {
                                       </Button>
                                       <Button
                                         size="sm"
-                                        onClick={() => void handleApprove(latestSubmission.id)}
+                                        onClick={() => void handleApprove(latestSubmission.id, deliverable.id)}
                                         disabled={actioningId === latestSubmission.id}
                                       >
                                         Approve

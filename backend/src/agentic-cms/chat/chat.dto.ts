@@ -24,6 +24,13 @@ export class ChatDto {
   deliverableId?: string;
 
   @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  @Matches(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u)
+  submissionId?: string;
+
+  @IsOptional()
   @IsUUID()
   approvalId?: string;
 

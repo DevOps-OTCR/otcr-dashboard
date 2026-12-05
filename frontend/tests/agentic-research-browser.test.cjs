@@ -50,10 +50,20 @@ async function setup(t, options = {}) {
     const request = route.request();
     const url = new URL(request.url());
     if (!url.pathname.startsWith('/api/')) return route.fulfill({ contentType: url.pathname === '/bundle.js' ? 'text/javascript' : 'text/html', body: url.pathname === '/bundle.js' ? bundle : document.replace('<html>', '<html><head><meta charset="utf-8"></head>').replace('</body>', `<style>${styles}</style></body>`) });
-    state.calls.push({ method: request.method(), path: url.pathname, page: url.searchParams.get('page'), body: request.postDataJSON() });
+    const multipart = request.headers()['content-type']?.startsWith('multipart/form-data');
+    state.calls.push({ method: request.method(), path: url.pathname, page: url.searchParams.get('page'), body: multipart ? undefined : request.postDataJSON() });
     assert.equal(request.headers().authorization, 'Bearer synthetic-token');
+    if (state.demoCopy && url.pathname.endsWith('/approved-copy')) {
+      if (request.method() === 'POST') {
+        assert.ok(multipart);
+        state.approvalUpload = request.postDataBuffer().toString();
+        return json(route, {}, 201);
+      }
+      return json(route, { enabled: true, canApprove: !state.approvalUpload, copy: state.approvalUpload ? { approvedAt: '2026-12-05T12:00:00Z', sha256: 'fictional-digest' } : null });
+    }
+    if (state.demoCopy && url.pathname.endsWith('/approved-copy/file')) return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4 approved' });
     if (url.pathname === '/api/feature-flags') return json(route, { agenticCms: state.enabled });
-    if (url.pathname === '/api/projects') return json(route, { projects: [{ id: 'p1', name: 'Project One' }, { id: 'p2', name: 'Project Two' }] });
+    if (url.pathname === '/api/projects') return json(route, { projects: [{ id: 'p1', name: state.demoCopy ? 'AI Review E2E' : 'Project One' }, { id: 'p2', name: 'Project Two' }] });
     if (/\/context\/projects\//.test(url.pathname)) return json(route, { project: { overview: 'Project overview', scope: 'Project scope' }, notes: [], canEdit: false });
     if (url.pathname === '/api/deliverables') {
       if (state.failDeliverablesOnce) { state.failDeliverablesOnce = false; return json(route, {}, 503); }
@@ -68,6 +78,8 @@ async function setup(t, options = {}) {
         ];
       return json(route, { deliverables: state.empty ? [] : state.paged && page === 2 ? [{ id: 'd4', title: 'Second-page assignment', sprintId: 'w1', sprint: week1 }] : list, pagination: { totalPages: state.paged ? 2 : 1 } });
     }
+    if (state.documentSubmissions && url.pathname === '/api/deliverables/d1') return json(route, { submissions: state.documentSubmissions });
+    if (state.documentSubmissions && url.pathname === '/api/projects/p1/sprints') return json(route, { sprints: [] });
     if (url.pathname === '/api/agentic-cms/chat') {
       const body = request.postDataJSON(); const selected = body.research;
       const workspace = state.workspaces[selected?.deliverableId];
@@ -898,4 +910,44 @@ test('Undo polish: history survives a page reload and can recover the bot edit a
   await page.getByRole('button', { name: 'Restore version 2', exact: true }).click();
   await page.getByText('Restored version 2 as a new version.', { exact: true }).waitFor();
   assert.equal(state.workspaces.d1.version, 4); assert.equal(await editor(page).inputValue(), 'Shortened client context.');
+});
+
+test('switches both the preview and the bot to the chosen submission and starts a fresh conversation', async t => {
+  const files = [1, 2].map(version => ({ id: 'submission-' + version, version, fileName: 'Demo paper',
+    fileUrl: 'https://docs.google.com/document/d/syntheticdocument1234567890' + version + '/edit' }));
+  const { page, state } = await setup(t, { documentSubmissions: files });
+  await page.route('https://docs.google.com/**', route => route.fulfill({ body: 'Synthetic preview' }));
+  await page.getByRole('tab', { name: 'Documents' }).click();
+  await page.getByLabel('Deliverable', { exact: true }).selectOption('d1');
+  await page.getByLabel('Submission', { exact: true }).waitFor();
+  await page.getByLabel('Open OTCR Bot').click();
+  for (const file of files.slice().reverse()) {
+    await page.getByLabel('Submission', { exact: true }).selectOption(file.id);
+    assert.equal(await page.locator('iframe').getAttribute('src'), file.fileUrl.replace('/edit', '/preview'));
+    await page.getByLabel('Message OTCR Bot').fill('Review this file.');
+    const done = page.waitForResponse('**/agentic-cms/chat');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await done;
+    await page.getByText('This is a discussion answer. No research was changed.', { exact: true }).waitFor();
+    const request = state.calls.filter(call => call.path === '/api/agentic-cms/chat').at(-1).body;
+    assert.deepEqual([request.projectId, request.deliverableId, request.submissionId, request.conversationId], ['p1', 'd1', file.id, undefined]);
+  }
+});
+
+test('opens the approval link on the exact submission and offers the saved PDF after approval', async t => {
+  const files = [1, 2].map(version => ({ id: 'sub-' + version, version, fileName: 'Fictional deck', fileUrl: 'https://example.test/deck' }));
+  const { page, state } = await setup(t, { documentSubmissions: files, demoCopy: true });
+  await page.goto('http://research.test/agentic-cms/?tab=documents&project=p1&deliverable=d1&submission=sub-1');
+  const choose = page.getByLabel(/Select the final PDF export/);
+  await choose.waitFor();
+  assert.equal(await page.getByLabel('Submission', { exact: true }).inputValue(), 'sub-1');
+  assert.equal(await page.getByRole('button', { name: 'Approve and keep this PDF' }).count(), 0);
+  await choose.setInputFiles({ name: 'demonstration.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fictional approval') });
+  await page.getByRole('button', { name: 'Approve and keep this PDF' }).click();
+  await page.getByRole('button', { name: 'Download approved PDF' }).waitFor();
+  assert.match(state.approvalUpload, /%PDF-1.4 fictional approval/);
+  assert.equal(state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/submissions/sub-1/approved-copy')).length, 1);
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download approved PDF' }).click();
+  assert.equal((await downloaded).suggestedFilename(), 'approved-submission-v1.pdf');
 });

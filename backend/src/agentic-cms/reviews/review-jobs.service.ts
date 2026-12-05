@@ -37,7 +37,7 @@ export type ReviewPosting = 'in_progress' | 'done';
 
 export type DocFallbackReason =
   | 'not-found' | 'ambiguous' | 'no-comment-access'
-  | 'document-changed' | 'comment-failed' | 'comment-uncertain';
+  | 'document-changed' | 'comment-failed' | 'placement-paused' | 'comment-uncertain';
 
 export type ReviewSubmission = {
   id: string;
@@ -528,6 +528,13 @@ export class ReviewJobsService {
       comment.anchoredText = posted.anchoredText ?? null;
       // Uncertain quote placement: stop so the PM can check the doc before retrying. Remaining
       // findings keep their state and stay unattempted.
+      if (posted.anchorVerified === false) {
+        for (const pending of postable.slice(attempted)) {
+          pending.placement = 'fallback';
+          pending.fallbackReason = 'placement-paused';
+        }
+        return;
+      }
       if (posted.fallbackReason === 'comment-uncertain') {
         review.posting = undefined;
         return;

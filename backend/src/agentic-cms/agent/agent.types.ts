@@ -9,6 +9,7 @@ export type RunInput = {
   sprintId?: string;
   conversationId?: string;
   deliverableId?: string;
+  submissionId?: string;
   /** From the user's approval button: run the stored write call this id names (see WriteApprovals). */
   approvalId?: string;
   message: string;

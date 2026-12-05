@@ -61,7 +61,7 @@ function savedWidth() {
 let nextId = 0;
 const newId = () => `m${++nextId}`;
 
-export function OtcrBot({ researchTarget, deliverable, initialOpen = false, onOpenChange }: { researchTarget?: ResearchChatTarget; deliverable?: { projectId: string; id: string }; initialOpen?: boolean; onOpenChange?: (open: boolean) => void } = {}) {
+export function OtcrBot({ researchTarget, deliverable, initialOpen = false, onOpenChange }: { researchTarget?: ResearchChatTarget; deliverable?: { projectId: string; id: string; submissionId?: string }; initialOpen?: boolean; onOpenChange?: (open: boolean) => void } = {}) {
   const { getToken } = useAuth();
   const [open, updateOpen] = useState(initialOpen);
   const setOpen = useCallback((value: boolean) => { updateOpen(value); onOpenChange?.(value); }, [onOpenChange]);
@@ -238,7 +238,7 @@ export function OtcrBot({ researchTarget, deliverable, initialOpen = false, onOp
         ...(pendingEdit ? { pending: { prompt: pendingEdit.pending.prompt, clarifications: [...pendingEdit.pending.clarifications, { question: pendingEdit.question, answer: message }] } } : {}),
       } : undefined;
       const deliverableId = researchTarget?.deliverableId ?? chatDeliverable(projectId, deliverable);
-      await streamChat({ projectId, sprintId: sprintId || undefined, conversationId, deliverableId, approvalId, message, ...(research ? { research } : {}) }, token, onEvent, abort.signal);
+      await streamChat({ projectId, sprintId: sprintId || undefined, conversationId, deliverableId, submissionId: !researchTarget && deliverable?.projectId === projectId ? deliverable.submissionId : undefined, approvalId, message, ...(research ? { research } : {}) }, token, onEvent, abort.signal);
 
     } catch (err) {
       if (abort.signal.aborted) {

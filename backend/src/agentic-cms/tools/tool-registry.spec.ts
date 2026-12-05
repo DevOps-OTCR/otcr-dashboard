@@ -36,6 +36,20 @@ async function exec(registry: ToolRegistry, name: string, args: unknown, c = ctx
 const CMS_SUFFIX = '\n\nSome fields are shortened; see truncatedFields.';
 
 describe('ToolRegistry', () => {
+  it('rejects a tool targeting another submission before preparing or executing a write', async () => {
+    const run = jest.fn();
+    const prepareApproval = jest.fn();
+    const registry = registryWith({ ...tool(), input: z.object({ deliverableId: z.string(), submissionId: z.string() }),
+      label: () => 'Edit document', requiresApproval: true, prepareApproval, run });
+    const selectedDocument = { deliverableId: 'd1', submissionId: 's1' };
+    for (const approvedCall of [undefined, { callId: 'c1', approvalId: 'a', binding: 'b' }]) {
+      const result = await exec(registry, 'echo', { deliverableId: 'd1', submissionId: 's2' }, { ...ctx(), selectedDocument, approvedCall });
+      expect(result.events).toContainEqual(expect.objectContaining({ type: 'tool_end', ok: false }));
+    }
+    expect(prepareApproval).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('lists only available tools and builds JSON schemas from their zod input', async () => {
     const registry = registryWith(tool(), tool({ name: 'hidden', isAvailable: () => false }));
     const available = await registry.available();

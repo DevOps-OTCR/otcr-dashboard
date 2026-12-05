@@ -553,7 +553,7 @@ test('copy: every #198 outcome and reason has guidance, and unknown values fail 
   assert.deepEqual(plain(Object.keys(POWERPOINT_RESULTS).sort()),
     ['already_posted', 'comments_live', 'error', 'invalid_anchor', 'locked', 'no_write_access', 'partial', 'stale', 'unsupported_format']);
   assert.deepEqual(plain(Object.keys(DOC_FALLBACKS).sort()),
-    ['ambiguous', 'comment-failed', 'comment-uncertain', 'document-changed', 'no-comment-access', 'not-found']);
+    ['ambiguous', 'comment-failed', 'comment-uncertain', 'document-changed', 'no-comment-access', 'not-found', 'placement-paused']);
   assert.equal(Object.keys(GOOGLE_DOCS_RESULTS).length, 6);
   // An unconfirmed upload may have succeeded: check the deck before any retry.
   assert.equal(POWERPOINT_RESULTS.error.inDeck, 'unknown');
@@ -573,6 +573,8 @@ test('copy: every #198 outcome and reason has guidance, and unknown values fail 
     assert.equal(copy.retry, 'none');
     assert.equal(copy.inDeck, 'unknown');
   }
+  assert.equal(docFallbackCopy('placement-paused').kind, 'not_added');
+  assert.match(docFallbackCopy('placement-paused').explanation, /different passage/);
   assert.equal(docFallbackCopy('comment-uncertain').kind, 'uncertain');
   assert.match(docFallbackCopy('comment-uncertain').nextStep, /Check the document before adding it again/);
   assert.match(docFallbackCopy('no-comment-access').nextStep, /Commenter/);
