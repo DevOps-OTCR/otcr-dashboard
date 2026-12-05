@@ -1,4 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
+import { Prisma } from '@prisma/client';
+import { ConflictException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -9,6 +11,7 @@ export class SlideSubmissionsService {
   constructor(
     private prisma: PrismaService,
     private notificationsService: NotificationsService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   private getDisplayName(firstName?: string | null, lastName?: string | null, email?: string | null): string {
@@ -375,6 +378,7 @@ export class SlideSubmissionsService {
     submissionId: string,
     reviewerId: string,
     reviewerRole: 'PM' | 'LC' | 'ADMIN',
+    copy?: { pdf: Uint8Array<ArrayBuffer>; sha256: string; projectId: string },
   ) {
     const submission = await this.prisma.submission.findUnique({
       where: { id: submissionId },
@@ -399,33 +403,45 @@ export class SlideSubmissionsService {
       throw new NotFoundException('Reviewer not found');
     }
 
-    const updated = await this.prisma.submission.update({
-      where: { id: submissionId },
-      data: {
-        status: 'APPROVED',
-        reviewedById: reviewerId,
-        reviewedAt: new Date(),
-      },
-      include: {
-        submitter: true,
-        reviewer: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-          },
+    if (!copy && this.flags.isAgenticCmsEnabledFor(reviewer.email)) {
+      const scoped = await this.prisma.submission.findFirst({
+        where: { id: submissionId, deliverable: { project: { demoApprovalScope: { isNot: null }, name: 'AI Review E2E' } } },
+        select: { id: true },
+      });
+      if (scoped) throw new ConflictException({ code: 'APPROVE_DEMO_PDF', message: 'Open Documents to approve the final PDF export of this demo submission.' });
+    }
+
+    const approvedAt = new Date();
+    const updated = await this.prisma.$transaction(async tx => {
+      if (copy) {
+        this.flags.assertAgenticCmsEnabledFor(reviewer.email);
+        const eligible = await tx.submission.findFirst({
+          where: { id: submissionId, status: 'PENDING_REVIEW', deliverable: { projectId: copy.projectId,
+            project: { demoApprovalScope: { isNot: null }, name: 'AI Review E2E' } } },
+          select: { id: true },
+        });
+        const newer = await tx.submission.findFirst({ where: {
+          deliverableId: submission.deliverableId, userId: submission.userId, version: { gt: submission.version },
+        }, select: { id: true } });
+        if (!eligible || newer) throw new ConflictException('Select a pending submission in the fictional demo project.');
+      }
+      const result = await tx.submission.update({
+        where: { id: submissionId, ...(copy ? { status: 'PENDING_REVIEW' as const, approvedCopy: null } : {}) },
+        data: {
+          status: 'APPROVED', reviewedById: reviewerId, reviewedAt: approvedAt,
+          ...(copy ? { approvedCopy: { create: { pdf: copy.pdf, sha256: copy.sha256, approvedById: reviewerId, approvedAt } } } : {}),
         },
-        deliverable: true,
-      },
+        include: { submitter: true, reviewer: { select: { id: true, firstName: true, lastName: true, email: true } }, deliverable: true },
+      });
+      await tx.deliverable.update({ where: { id: result.deliverableId }, data: { status: 'APPROVED' } });
+      await this.markLinkedSlideTaskApproved(result.deliverableId, tx);
+      return result;
+    }).catch((error: unknown) => {
+      if (copy && error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2025'].includes(error.code)) {
+        throw new ConflictException('This submission was already reviewed. Reopen its approved copy.');
+      }
+      throw error;
     });
-
-    await this.prisma.deliverable.update({
-      where: { id: updated.deliverable.id },
-      data: { status: 'APPROVED' },
-    });
-
-    await this.markLinkedSlideTaskApproved(updated.deliverable.id);
 
     const reviewerName = this.getDisplayName(
       reviewer.firstName,
@@ -580,9 +596,9 @@ export class SlideSubmissionsService {
     });
   }
 
-  private async markLinkedSlideTaskApproved(deliverableId: string): Promise<void> {
+  private async markLinkedSlideTaskApproved(deliverableId: string, db: Prisma.TransactionClient): Promise<void> {
     const marker = `${SlideSubmissionsService.SLIDE_TASK_MARKER_PREFIX}${deliverableId}]]`;
-    const linkedTask = await this.prisma.task.findFirst({
+    const linkedTask = await db.task.findFirst({
       where: {
         description: {
           contains: marker,
@@ -593,7 +609,7 @@ export class SlideSubmissionsService {
 
     if (!linkedTask) return;
 
-    await this.prisma.task.update({
+    await db.task.update({
       where: { id: linkedTask.id },
       data: {
         status: 'COMPLETED',
