@@ -1,5 +1,3 @@
-import type { AuthenticationResult } from '@azure/msal-browser';
-
 // App-owned coordination only. Accounts and tokens remain managed by MSAL.
 export const CMS_SESSION_KEY = 'otcr_cms_session';
 const LOGIN_ATTEMPT_KEY = 'otcr_cms_login_attempt';
@@ -36,24 +34,24 @@ export function completeCmsSignIn(accountId: string): boolean {
   return true;
 }
 
-// MSAL v5's LOGIN_SUCCESS event carries only the account, so the tab that finishes
-// sign-in shares its result with open tabs, itself included (same origin only).
-const SIGN_IN_CHANNEL = 'otcr_cms_sign_in';
+// Wake existing tabs after MSAL saves the account and the CMS publishes its revision.
+// Each tab reads the shared cache on startup. The notification carries no credentials.
+const SIGN_IN_CHANNEL = 'otcr_cms_session_changed';
 
-export function shareCmsSignIn(result: AuthenticationResult) {
+export function shareCmsSignIn() {
   if (typeof BroadcastChannel === 'undefined') return;
   // Best effort: other tabs still recover on their own, and this sign-in must not fail.
   try {
     const channel = new BroadcastChannel(SIGN_IN_CHANNEL);
-    channel.postMessage(result);
+    channel.postMessage('signed-in');
     channel.close();
   } catch { /* Other tabs fall back to their own session checks. */ }
 }
 
-export function onSharedCmsSignIn(listener: (result: AuthenticationResult) => void) {
+export function onSharedCmsSignIn(listener: () => void) {
   if (typeof BroadcastChannel === 'undefined') return () => {};
   const channel = new BroadcastChannel(SIGN_IN_CHANNEL);
-  channel.onmessage = (event: MessageEvent<AuthenticationResult>) => listener(event.data);
+  channel.onmessage = listener;
   return () => channel.close();
 }
 

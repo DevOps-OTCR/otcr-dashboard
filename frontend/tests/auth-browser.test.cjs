@@ -109,12 +109,12 @@ test('a shared sign-in restores a signed-out tab before its storage notification
     await current.getByRole('heading', { name: 'CMS sign-in' }).waitFor();
   }
   // These notifications use independent browser task queues. Hold storage so
-  // the completed sign-in result is imported before that notification runs.
+  // the sign-in broadcast reaches the tab before its storage handler runs.
   await first.evaluate(() => window.authTest.holdSessionNotifications());
   await second.evaluate(() => window.authTest.seed('pm@example.test', true));
   await first.waitForFunction(() => window.authTest.pendingSessionNotifications() > 0);
   // Storage and BroadcastChannel are independent across renderer processes. Deliver the
-  // result after the marker is visible but while the provider's storage handler is held.
+  // notice after the marker is visible but while the provider's storage handler is held.
   await second.evaluate(() => window.authTest.broadcastPendingSignIn());
   await first.getByRole('heading', { name: 'Protected CMS page' }).waitFor();
   await first.evaluate(() => window.authTest.releaseSessionNotifications());
@@ -122,6 +122,16 @@ test('a shared sign-in restores a signed-out tab before its storage notification
     await current.getByRole('heading', { name: 'Protected CMS page' }).waitFor();
     await current.waitForFunction(() => window.authTest.authHeader() === 'Bearer synthetic-token-for-pm@example.test');
   }
+});
+
+test('an open tab imports the new account when only the storage notification arrives', async t => {
+  const { first, page } = await setup(t, true);
+  const second = await page('/deliverables');
+  await second.getByRole('heading', { name: 'Protected CMS page' }).waitFor();
+  await first.evaluate(() => window.authTest.seed('consultant@example.test', true));
+  await second.waitForFunction(() => window.authTest.authHeader() === 'Bearer synthetic-token-for-consultant@example.test');
+  assert.equal(await second.getByTestId('account').textContent(), 'consultant@example.test');
+  assert.equal(await second.evaluate(() => window.authTest.interactiveLogins()), 0);
 });
 
 test('protected links wait for SDK initialization instead of redirecting early', async t => {

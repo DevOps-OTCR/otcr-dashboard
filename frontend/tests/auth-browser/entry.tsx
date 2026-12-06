@@ -55,7 +55,6 @@ function resultFor(email = 'pm@example.test'): AuthenticationResult {
 
 // Only the identity-provider exchange is simulated. The SDK initializes, encrypts,
 // stores, imports, reads and clears real MSAL caches in independent browser pages.
-let pendingSharedResult: AuthenticationResult | undefined;
 async function seed(email = 'pm@example.test', deferBroadcast = false) {
   await instance.initialize();
   beginCmsSignIn();
@@ -66,11 +65,9 @@ async function seed(email = 'pm@example.test', deferBroadcast = false) {
   events.postMessage({ eventType: EventType.LOGIN_SUCCESS, interactionType: InteractionType.Redirect,
     payload: result.account, error: null, correlationId: result.correlationId, timestamp: Date.now() });
   events.close();
-  if (!deferBroadcast) shareCmsSignIn(result);
   completeCmsSignIn(result.account.homeAccountId);
-  if (deferBroadcast) pendingSharedResult = result;
   instance.setActiveAccount(result.account);
-  window.dispatchEvent(new StorageEvent('storage', { key: CMS_SESSION_KEY }));
+  if (!deferBroadcast) shareCmsSignIn();
 }
 // `?realRedirect` keeps MSAL's real redirect flow; the test serves the identity provider.
 if (!new URLSearchParams(location.search).has('realRedirect')) {
@@ -99,11 +96,7 @@ if (new URLSearchParams(location.search).has('slow')) {
 
 const testApi = {
   seed,
-  broadcastPendingSignIn: () => {
-    if (!pendingSharedResult) throw new Error('No pending sign-in result');
-    shareCmsSignIn(pendingSharedResult);
-    pendingSharedResult = undefined;
-  },
+  broadcastPendingSignIn: shareCmsSignIn,
   holdSessionNotifications: () => {
     heldSessionEvents = [];
   },
