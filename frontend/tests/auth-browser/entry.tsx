@@ -82,6 +82,16 @@ instance.logoutPopup = async () => { throw new Error('Must not sign out of Micro
 if (new URLSearchParams(location.search).has('expired')) {
   instance.acquireTokenSilent = async () => { throw new InteractionRequiredAuthError('login_required'); };
 }
+let restorePending = false;
+if (new URLSearchParams(location.search).has('unavailable')) {
+  instance.acquireTokenSilent = async () => { throw new Error('Synthetic token service failure'); };
+}
+if (new URLSearchParams(location.search).has('stalled')) {
+  instance.acquireTokenSilent = () => {
+    restorePending = true;
+    return new Promise<AuthenticationResult>(() => {});
+  };
+}
 if (new URLSearchParams(location.search).has('slow')) {
   const initialize = instance.initialize.bind(instance);
   instance.initialize = async request => { await new Promise(resolve => setTimeout(resolve, 500)); await initialize(request); };
@@ -105,6 +115,7 @@ const testApi = {
       key: event.key, oldValue: event.oldValue, newValue: event.newValue, storageArea: localStorage,
     }));
   },
+  restoreIsPending: () => restorePending,
   interactiveLogins: () => interactiveLogins,
   accounts: () => instance.getAllAccounts().map(account => account.username),
   authHeader: () => api.defaults.headers.common.Authorization ?? null,

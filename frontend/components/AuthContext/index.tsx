@@ -259,17 +259,31 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     await instance.loginRedirect({ scopes: ['openid', 'profile', 'email', 'User.Read'] });
   }, [instance]);
 
-  const logout = useCallback(async () => {
+  const endCmsSession = useCallback(async () => {
     clearAppSession();
+    try { markCmsSignedOut(); } catch { /* Local cleanup must still run if storage is unavailable. */ }
+    await withAuthTimeout(instance.initialize());
+    instance.setActiveAccount(null);
+    await withAuthTimeout(instance.clearCache());
+  }, [clearAppSession, instance]);
+
+  const logout = useCallback(async () => {
     try {
-      try { markCmsSignedOut(); } catch { /* Local cleanup must still run if storage is unavailable. */ }
-      await withAuthTimeout(instance.initialize());
-      instance.setActiveAccount(null);
-      await withAuthTimeout(instance.clearCache());
+      await endCmsSession();
     } finally {
       router.replace('/sign-in');
     }
-  }, [clearAppSession, instance, router]);
+  }, [endCmsSession, router]);
+
+  const returnToSignIn = async () => {
+    try {
+      await endCmsSession();
+    } catch {
+      // A stalled SDK can also fail cleanup. The CMS sign-out marker blocks restoration.
+    }
+    const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
+    window.location.replace(`${basePath}/sign-in/`);
+  };
 
   const getToken = useCallback(async () => {
     const generation = authGeneration.current;
@@ -317,6 +331,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             <h1 className="text-xl font-semibold">Unable to finish sign-in</h1>
             <p className="my-4">{authError}</p>
             <button type="button" onClick={() => window.location.reload()} className="rounded bg-[#003360] px-5 py-2 text-white">Retry sign-in</button>
+            <button type="button" onClick={() => void returnToSignIn()} className="ml-3 rounded border px-5 py-2">Return to sign-in</button>
           </section>
         </main>
       ) : isLoading ? (

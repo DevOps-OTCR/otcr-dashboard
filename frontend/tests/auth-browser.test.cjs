@@ -35,10 +35,11 @@ async function setup(t, slowCacheOperations = false) {
     return route.fulfill({ contentType: url.pathname === '/bundle.js' ? 'text/javascript' : 'text/html',
       body: url.pathname === '/bundle.js' ? bundle : document });
   });
-  const page = async (route = '/sign-in') => {
+  const page = async (route = '/sign-in', { clock = false } = {}) => {
     const result = await context.newPage();
     // CPU_THROTTLE=8 reproduces the slower CI runner locally.
     if (process.env.CPU_THROTTLE) await (await context.newCDPSession(result)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU_THROTTLE) });
+    if (clock) await result.clock.install();
     result.setDefaultTimeout(10000);
     const errors = [];
     result.on('pageerror', error => errors.push(error.message));
@@ -189,3 +190,27 @@ test('expired sessions requiring interaction reach the normal sign-in screen wit
   assert.equal(await expired.evaluate(() => window.authTest.interactiveLogins()), 0);
   assert.equal(await expired.evaluate(() => window.authTest.authHeader()), null);
 });
+
+for (const failure of ['unavailable', 'stalled']) {
+  test(`restore recovery (${failure}) returns to sign-in and starts a fresh session`, async t => {
+    const { first, page } = await setup(t);
+    const failed = await page(`/deliverables?${failure}`, { clock: failure === 'stalled' });
+    if (failure === 'stalled') {
+      await failed.waitForFunction(() => window.authTest.restoreIsPending());
+      await failed.clock.fastForward(21000);
+    }
+    await failed.getByRole('heading', { name: 'Unable to finish sign-in' }).waitFor();
+    await Promise.all([
+      failed.waitForEvent('load'),
+      failed.getByRole('button', { name: 'Return to sign-in' }).click(),
+    ]);
+    for (const tab of [failed, first]) {
+      await tab.getByRole('heading', { name: 'CMS sign-in' }).waitFor();
+      assert.equal(await tab.evaluate(() => window.authTest.authHeader()), null);
+    }
+    assert.deepEqual(await failed.evaluate(() => window.authTest.accounts()), []);
+    assert.equal(await failed.evaluate(() => window.authTest.interactiveLogins()), 0);
+    await failed.getByRole('button', { name: 'Sign in with Microsoft' }).click();
+    await failed.getByRole('heading', { name: 'Protected CMS page' }).waitFor();
+  });
+}
