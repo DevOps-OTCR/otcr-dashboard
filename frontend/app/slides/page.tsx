@@ -14,6 +14,7 @@ import { RoleDashboardRedirect } from '@/components/RoleDashboardRedirect';
 import { PageLoading } from '@/components/PageLoading';
 import { useNavigationSnapshot } from '@/lib/use-navigation-snapshot';
 import { dispatchNotificationsRefresh } from '@/lib/notification-events';
+import { formatSprintWeekRange } from '@/lib/sprint-deadlines';
 
 type ProjectOption = {
   id: string;
@@ -574,7 +575,7 @@ export default function SlidesPage() {
                           {formatWeekLabel(sprint.label, index)}
                         </h2>
                         <p className="text-sm text-[var(--text-muted)]">
-                          {new Date(sprint.weekStartDate).toLocaleDateString()} - {new Date(sprint.weekEndDate).toLocaleDateString()}
+                          {formatSprintWeekRange(sprint.weekStartDate, sprint.weekEndDate)}
                         </p>
                       </div>
 

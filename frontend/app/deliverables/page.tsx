@@ -14,6 +14,7 @@ import { PageLoading } from '@/components/PageLoading';
 import { useNavigationSnapshot } from '@/lib/use-navigation-snapshot';
 import { deliverablesAPI, projectsAPI, setAuthToken } from '@/lib/api';
 import { getEffectiveRole, getUserRole, type AppRole } from '@/lib/permissions';
+import { formatSprintWeekRange } from '@/lib/sprint-deadlines';
 
 type ProjectOption = {
   id: string;
@@ -728,7 +729,7 @@ export default function DeliverablesPage() {
                         )}
                       </h3>
                       <p className="text-sm text-[var(--text-muted)]">
-                        {new Date(selectedSprint.weekStartDate).toLocaleDateString()} - {new Date(selectedSprint.weekEndDate).toLocaleDateString()}
+                        {formatSprintWeekRange(selectedSprint.weekStartDate, selectedSprint.weekEndDate)}
                       </p>
                     </div>
                     <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[color-mix(in_srgb,var(--success)_30%,transparent)] bg-[var(--success-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--success)]">

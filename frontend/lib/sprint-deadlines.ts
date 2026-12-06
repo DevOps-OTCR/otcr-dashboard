@@ -77,3 +77,11 @@ export function buildSprintDeadlineInChicago(anchorDateIso: string, dueTime: str
     Number.isFinite(minutes) ? minutes : 59,
   ).toISOString();
 }
+
+// Sprint week bounds are calendar-day labels stored at UTC midnight, so formatting
+// must stay in UTC; local-time formatting would shift the day in non-UTC zones.
+export function formatSprintWeekRange(weekStartIso: string, weekEndIso: string, locale?: string): string {
+  const format = (iso: string) =>
+    new Date(iso).toLocaleDateString(locale, { timeZone: 'UTC' });
+  return `${format(weekStartIso)} - ${format(weekEndIso)}`;
+}
