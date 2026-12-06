@@ -35,10 +35,11 @@ async function setup(t, slowCacheOperations = false) {
     return route.fulfill({ contentType: url.pathname === '/bundle.js' ? 'text/javascript' : 'text/html',
       body: url.pathname === '/bundle.js' ? bundle : document });
   });
-  const page = async (route = '/sign-in') => {
+  const page = async (route = '/sign-in', { clock = false } = {}) => {
     const result = await context.newPage();
     // CPU_THROTTLE=8 reproduces the slower CI runner locally.
     if (process.env.CPU_THROTTLE) await (await context.newCDPSession(result)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU_THROTTLE) });
+    if (clock) await result.clock.install();
     result.setDefaultTimeout(10000);
     const errors = [];
     result.on('pageerror', error => errors.push(error.message));
@@ -108,12 +109,12 @@ test('a shared sign-in restores a signed-out tab before its storage notification
     await current.getByRole('heading', { name: 'CMS sign-in' }).waitFor();
   }
   // These notifications use independent browser task queues. Hold storage so
-  // the completed sign-in result is imported before that notification runs.
+  // the sign-in broadcast reaches the tab before its storage handler runs.
   await first.evaluate(() => window.authTest.holdSessionNotifications());
   await second.evaluate(() => window.authTest.seed('pm@example.test', true));
   await first.waitForFunction(() => window.authTest.pendingSessionNotifications() > 0);
   // Storage and BroadcastChannel are independent across renderer processes. Deliver the
-  // result after the marker is visible but while the provider's storage handler is held.
+  // notice after the marker is visible but while the provider's storage handler is held.
   await second.evaluate(() => window.authTest.broadcastPendingSignIn());
   await first.getByRole('heading', { name: 'Protected CMS page' }).waitFor();
   await first.evaluate(() => window.authTest.releaseSessionNotifications());
@@ -121,6 +122,16 @@ test('a shared sign-in restores a signed-out tab before its storage notification
     await current.getByRole('heading', { name: 'Protected CMS page' }).waitFor();
     await current.waitForFunction(() => window.authTest.authHeader() === 'Bearer synthetic-token-for-pm@example.test');
   }
+});
+
+test('an open tab imports the new account when only the storage notification arrives', async t => {
+  const { first, page } = await setup(t, true);
+  const second = await page('/deliverables');
+  await second.getByRole('heading', { name: 'Protected CMS page' }).waitFor();
+  await first.evaluate(() => window.authTest.seed('consultant@example.test', true));
+  await second.waitForFunction(() => window.authTest.authHeader() === 'Bearer synthetic-token-for-consultant@example.test');
+  assert.equal(await second.getByTestId('account').textContent(), 'consultant@example.test');
+  assert.equal(await second.evaluate(() => window.authTest.interactiveLogins()), 0);
 });
 
 test('protected links wait for SDK initialization instead of redirecting early', async t => {
@@ -189,3 +200,27 @@ test('expired sessions requiring interaction reach the normal sign-in screen wit
   assert.equal(await expired.evaluate(() => window.authTest.interactiveLogins()), 0);
   assert.equal(await expired.evaluate(() => window.authTest.authHeader()), null);
 });
+
+for (const failure of ['unavailable', 'stalled']) {
+  test(`restore recovery (${failure}) returns to sign-in and starts a fresh session`, async t => {
+    const { first, page } = await setup(t);
+    const failed = await page(`/deliverables?${failure}`, { clock: failure === 'stalled' });
+    if (failure === 'stalled') {
+      await failed.waitForFunction(() => window.authTest.restoreIsPending());
+      await failed.clock.fastForward(21000);
+    }
+    await failed.getByRole('heading', { name: 'Unable to finish sign-in' }).waitFor();
+    await Promise.all([
+      failed.waitForEvent('load'),
+      failed.getByRole('button', { name: 'Return to sign-in' }).click(),
+    ]);
+    for (const tab of [failed, first]) {
+      await tab.getByRole('heading', { name: 'CMS sign-in' }).waitFor();
+      assert.equal(await tab.evaluate(() => window.authTest.authHeader()), null);
+    }
+    assert.deepEqual(await failed.evaluate(() => window.authTest.accounts()), []);
+    assert.equal(await failed.evaluate(() => window.authTest.interactiveLogins()), 0);
+    await failed.getByRole('button', { name: 'Sign in with Microsoft' }).click();
+    await failed.getByRole('heading', { name: 'Protected CMS page' }).waitFor();
+  });
+}
